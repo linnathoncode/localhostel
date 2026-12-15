@@ -1,0 +1,54 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Run tests
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Build exe and installer
+        run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localhotel-windows
+          path: |
+            src-tauri/target/release/localhotel.exe
+            src-tauri/target/release/bundle/nsis/*.exe
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "localhotel $GITHUB_REF_NAME" --generate-notes \
+            src-tauri/target/release/localhotel.exe \
+            src-tauri/target/release/bundle/nsis/*.exe

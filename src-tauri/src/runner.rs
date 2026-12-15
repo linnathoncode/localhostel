@@ -1,0 +1,386 @@
+//! Starting, stopping and watching the registered apps' processes.
+
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::store::AppEntry;
+
+const MAX_LOG_LINES: usize = 1000;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub type Logs = Arc<Mutex<HashMap<String, VecDeque<String>>>>;
+
+#[derive(Default)]
+pub struct Runner {
+    procs: Mutex<HashMap<String, Child>>,
+    pub logs: Logs,
+}
+
+impl Runner {
+    /// Is this app's process still alive? Reaps it (and logs the exit) if not.
+    pub fn is_running(&self, id: &str) -> bool {
+        let mut procs = self.procs.lock().unwrap();
+        let exited = match procs.get_mut(id) {
+            None => return false,
+            Some(child) => match child.try_wait() {
+                Ok(None) => None,
+                Ok(Some(status)) => Some(match status.code() {
+                    Some(code) => format!("■ exited with code {code}"),
+                    None => "■ exited".to_string(),
+                }),
+                Err(e) => Some(format!("■ lost track of the process: {e}")),
+            },
+        };
+        match exited {
+            None => true,
+            Some(line) => {
+                procs.remove(id);
+                drop(procs);
+                push_line(&self.logs, id, line);
+                false
+            }
+        }
+    }
+
+    pub fn pid(&self, id: &str) -> Option<u32> {
+        self.procs.lock().unwrap().get(id).map(|c| c.id())
+    }
+
+    pub fn start(&self, app: &AppEntry) -> Result<(), String> {
+        if self.is_running(&app.id) {
+            return Err(format!("{} is already running", app.name));
+        }
+        let dir = Path::new(app.dir.trim());
+        if !dir.is_dir() {
+            return Err(format!("Folder not found: {}", app.dir));
+        }
+        if app.command.trim().is_empty() {
+            return Err("The start command is empty".into());
+        }
+
+        let mut cmd = shell_command(app.command.trim());
+        cmd.current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // Most dev servers print plain text when this is set.
+            .env("FORCE_COLOR", "0")
+            .env("NO_COLOR", "1")
+            .env("PYTHONUNBUFFERED", "1");
+        for (k, v) in &app.env {
+            if !k.trim().is_empty() {
+                cmd.env(k.trim(), v);
+            }
+        }
+
+        {
+            let mut logs = self.logs.lock().unwrap();
+            let buf = logs.entry(app.id.clone()).or_default();
+            buf.clear();
+            buf.push_back(format!("▶ {}  (in {})", app.command.trim(), app.dir.trim()));
+        }
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Could not start {}: {e}", app.name))?;
+        if let Some(out) = child.stdout.take() {
+            pipe_to_log(out, self.logs.clone(), app.id.clone());
+        }
+        if let Some(err) = child.stderr.take() {
+            pipe_to_log(err, self.logs.clone(), app.id.clone());
+        }
+        self.procs.lock().unwrap().insert(app.id.clone(), child);
+        Ok(())
+    }
+
+    pub fn stop(&self, id: &str) -> Result<(), String> {
+        let child = self.procs.lock().unwrap().remove(id);
+        let Some(mut child) = child else {
+            return Ok(());
+        };
+        kill_tree(&mut child);
+        push_line(&self.logs, id, "■ stopped".to_string());
+        Ok(())
+    }
+
+    pub fn stop_all(&self) {
+        let ids: Vec<String> = self.procs.lock().unwrap().keys().cloned().collect();
+        for id in ids {
+            let _ = self.stop(&id);
+        }
+    }
+
+    pub fn logs_for(&self, id: &str) -> Vec<String> {
+        self.logs
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|b| b.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn clear_logs(&self, id: &str) {
+        self.logs.lock().unwrap().remove(id);
+    }
+}
+
+/// Run the command through the system shell, so it behaves like typing it in a terminal.
+fn shell_command(command: &str) -> Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("cmd");
+        c.arg("/D")
+            .arg("/S")
+            .arg("/C")
+            .raw_arg(format!("\"{command}\""));
+        c.creation_flags(CREATE_NO_WINDOW);
+        c
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::process::CommandExt;
+        let mut c = Command::new("sh");
+        c.arg("-c").arg(command);
+        // Own process group, so stop() can take down the whole tree.
+        c.process_group(0);
+        c
+    }
+}
+
+/// Stop the process and everything it started (npm -> node -> vite, etc.).
+fn kill_tree(child: &mut Child) {
+    let pid = child.id();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let group = format!("-{pid}");
+        let _ = Command::new("kill").args(["-TERM", "--", &group]).status();
+        for _ in 0..30 {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn pipe_to_log<R: Read + Send + 'static>(stream: R, logs: Logs, id: String) {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match reader.read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    let text = String::from_utf8_lossy(&buf);
+                    let line = strip_ansi(text.trim_end_matches(['\r', '\n']));
+                    push_line(&logs, &id, line);
+                }
+            }
+        }
+    });
+}
+
+fn push_line(logs: &Logs, id: &str, line: String) {
+    let mut logs = logs.lock().unwrap();
+    let buf = logs.entry(id.to_string()).or_default();
+    buf.push_back(line);
+    while buf.len() > MAX_LOG_LINES {
+        buf.pop_front();
+    }
+}
+
+/// Remove terminal color codes like ESC[32m.
+pub fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                // Skip parameters until the final letter.
+                for n in chars.by_ref() {
+                    if n.is_ascii_alphabetic() || n == '~' {
+                        break;
+                    }
+                }
+            } else {
+                chars.next();
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Pull "host:port" out of a URL like http://localhost:5173/app.
+pub fn host_port(url: &str) -> Option<(String, u16)> {
+    let url = url.trim();
+    if url.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = match url.split_once("://") {
+        Some((s, r)) => (s.to_ascii_lowercase(), r),
+        None => ("http".to_string(), url),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    // [::1]:3000
+    if let Some(stripped) = authority.strip_prefix('[') {
+        let (host, after) = stripped.split_once(']')?;
+        let port = match after.strip_prefix(':') {
+            Some(p) => p.parse().ok()?,
+            None => default_port,
+        };
+        return Some((host.to_string(), port));
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) => Some((host.to_string(), port.parse().ok()?)),
+        None if !authority.is_empty() => Some((authority.to_string(), default_port)),
+        None => None,
+    }
+}
+
+/// Is something answering on this URL's port?
+pub fn is_listening(url: &str) -> bool {
+    let Some((host, port)) = host_port(url) else {
+        return false;
+    };
+    let Ok(addrs) = (host.as_str(), port).to_socket_addrs() else {
+        return false;
+    };
+    addrs
+        .into_iter()
+        .any(|a| TcpStream::connect_timeout(&a, Duration::from_millis(150)).is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_urls() {
+        assert_eq!(
+            host_port("http://localhost:5173/"),
+            Some(("localhost".into(), 5173))
+        );
+        assert_eq!(
+            host_port("localhost:3000"),
+            Some(("localhost".into(), 3000))
+        );
+        assert_eq!(
+            host_port("https://example.test"),
+            Some(("example.test".into(), 443))
+        );
+        assert_eq!(host_port("http://[::1]:8000/x"), Some(("::1".into(), 8000)));
+        assert_eq!(host_port(""), None);
+    }
+
+    #[test]
+    fn strips_colors() {
+        assert_eq!(
+            strip_ansi("\u{1b}[32mready\u{1b}[39m in 300ms"),
+            "ready in 300ms"
+        );
+    }
+}
+
+#[cfg(test)]
+mod process_tests {
+    use super::*;
+
+    #[test]
+    fn starts_serves_and_stops_a_real_server() {
+        let dir = std::env::temp_dir();
+        let app = AppEntry {
+            id: "srv".into(),
+            name: "srv".into(),
+            dir: dir.to_string_lossy().to_string(),
+            // A shell that starts a child server, like npm -> node does.
+            command: if cfg!(windows) {
+                "echo booting&& python -m http.server 18765 --bind 127.0.0.1"
+            } else {
+                "echo booting && python3 -m http.server 18765 --bind 127.0.0.1"
+            }
+            .into(),
+            url: "http://127.0.0.1:18765".into(),
+            ..Default::default()
+        };
+        let r = Runner::default();
+        r.start(&app).unwrap();
+        assert!(r.start(&app).is_err(), "second start should be refused");
+        let mut up = false;
+        for _ in 0..100 {
+            if is_listening(&app.url) {
+                up = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(up, "server never started");
+        assert!(r.is_running("srv"));
+        r.stop("srv").unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!r.is_running("srv"));
+        assert!(!is_listening(&app.url), "child server survived stop");
+        let logs = r.logs_for("srv");
+        assert!(logs.iter().any(|l| l == "booting"), "{logs:?}");
+        assert_eq!(logs.last().map(String::as_str), Some("■ stopped"));
+    }
+
+    #[test]
+    fn notices_when_the_app_exits_by_itself() {
+        let app = AppEntry {
+            id: "x".into(),
+            name: "x".into(),
+            dir: std::env::temp_dir().to_string_lossy().to_string(),
+            command: if cfg!(windows) {
+                "echo bye& exit 3"
+            } else {
+                "echo bye; exit 3"
+            }
+            .into(),
+            ..Default::default()
+        };
+        let r = Runner::default();
+        r.start(&app).unwrap();
+        let mut done = false;
+        for _ in 0..50 {
+            if !r.is_running("x") {
+                done = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(done);
+        let logs = r.logs_for("x");
+        assert_eq!(
+            logs.last().map(String::as_str),
+            Some("■ exited with code 3"),
+            "{logs:?}"
+        );
+    }
+}

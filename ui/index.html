@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>localhotel</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">🏨</span>
+      <div>
+        <h1>localhotel</h1>
+        <p id="summary" class="muted">Your local web apps</p>
+      </div>
+    </div>
+    <button id="add-btn" class="primary">+ Register app</button>
+  </header>
+
+  <main>
+    <ul id="app-list"></ul>
+    <div id="empty" class="empty" hidden>
+      <p>No apps yet.</p>
+      <p class="muted">Register a project folder and its start command, then run it with one click.</p>
+      <button id="empty-add" class="primary">+ Register your first app</button>
+    </div>
+  </main>
+
+  <section id="log-panel" hidden>
+    <div class="log-head">
+      <strong id="log-title">Logs</strong>
+      <span class="spacer"></span>
+      <label class="muted small"><input type="checkbox" id="log-follow" checked /> Follow</label>
+      <button id="log-close" class="ghost small">Close</button>
+    </div>
+    <pre id="log-body"></pre>
+  </section>
+
+  <dialog id="editor">
+    <form id="editor-form" method="dialog">
+      <h2 id="editor-title">Register app</h2>
+      <label><span>Folder</span>
+        <div class="row">
+          <input name="dir" placeholder="C:\code\my-app" required />
+          <button type="button" id="browse">Browse…</button>
+        </div>
+      </label>
+      <label><span>Name</span>
+        <input name="name" placeholder="My app" required />
+      </label>
+      <label><span>Start command</span>
+        <input name="command" placeholder="npm run dev" required spellcheck="false" />
+      </label>
+      <label><span>URL <span class="muted small">(optional)</span></span>
+        <input name="url" placeholder="http://localhost:5173" spellcheck="false" />
+      </label>
+      <label><span>Environment variables <span class="muted small">(optional, one KEY=value per line)</span></span>
+        <textarea name="env" rows="3" placeholder="PORT=3000" spellcheck="false"></textarea>
+      </label>
+      <p id="editor-error" class="error" hidden></p>
+      <div class="actions">
+        <button type="button" id="editor-cancel" class="ghost">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
