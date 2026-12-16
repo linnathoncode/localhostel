@@ -4,11 +4,14 @@
 mod runner;
 mod store;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -19,6 +22,55 @@ struct AppState {
     registry_path: PathBuf,
     apps: Mutex<Vec<AppEntry>>,
     runner: Runner,
+    /// Which URLs answered on the last port check. Kept up to date by `watch_ports`, so
+    /// listing the apps never waits on the network.
+    listening: Mutex<HashMap<String, bool>>,
+    /// Wakes `watch_ports` early, after something that may change a port's state.
+    recheck: Mutex<Sender<()>>,
+}
+
+impl AppState {
+    fn recheck_ports(&self) {
+        let _ = self.recheck.lock().unwrap().send(());
+    }
+}
+
+/// How often the ports are checked when nothing else asks for it.
+const PORT_CHECK_EVERY: Duration = Duration::from_millis(1000);
+
+/// Check every app's port in the background, all at once, and tell the window when anything
+/// changes. Runs from startup, so the first answers are usually in before the window asks.
+fn watch_ports(handle: AppHandle, wake: mpsc::Receiver<()>) {
+    let mut first = true;
+    loop {
+        let state = handle.state::<AppState>();
+        let mut urls: Vec<String> = state
+            .apps
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|a| !a.url.is_empty())
+            .map(|a| a.url.clone())
+            .collect();
+        urls.sort();
+        urls.dedup();
+        let found = runner::probe_all(&urls);
+        let changed = {
+            let mut listening = state.listening.lock().unwrap();
+            let changed = *listening != found;
+            *listening = found;
+            changed
+        };
+        if changed || first {
+            let _ = handle.emit("apps-changed", ());
+        }
+        first = false;
+        match wake.recv_timeout(PORT_CHECK_EVERY) {
+            Ok(()) => while wake.try_recv().is_ok() {},
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -67,13 +119,14 @@ fn clean(mut app: AppEntry) -> Res<AppEntry> {
 #[tauri::command]
 async fn list_apps(state: State<'_, AppState>) -> Res<Vec<AppStatus>> {
     let apps = state.apps.lock().unwrap().clone();
+    let listening = state.listening.lock().unwrap().clone();
     Ok(apps
         .into_iter()
         .map(|app| {
             let running = state.runner.is_running(&app.id);
             AppStatus {
                 pid: state.runner.pid(&app.id),
-                listening: runner::is_listening(&app.url),
+                listening: listening.get(&app.url).copied().unwrap_or(false),
                 running,
                 app,
             }
@@ -94,6 +147,8 @@ async fn save_app(state: State<'_, AppState>, app: AppEntry) -> Res<AppEntry> {
         apps.push(app.clone());
     }
     store::save(&state.registry_path, &apps)?;
+    drop(apps);
+    state.recheck_ports();
     Ok(app)
 }
 
@@ -103,18 +158,25 @@ async fn remove_app(state: State<'_, AppState>, id: String) -> Res<()> {
     state.runner.clear_logs(&id);
     let mut apps = state.apps.lock().unwrap();
     apps.retain(|a| a.id != id);
-    store::save(&state.registry_path, &apps)
+    store::save(&state.registry_path, &apps)?;
+    drop(apps);
+    state.recheck_ports();
+    Ok(())
 }
 
 #[tauri::command]
 async fn start_app(state: State<'_, AppState>, id: String) -> Res<()> {
     let app = find(&state, &id)?;
-    state.runner.start(&app)
+    state.runner.start(&app)?;
+    state.recheck_ports();
+    Ok(())
 }
 
 #[tauri::command]
 async fn stop_app(state: State<'_, AppState>, id: String) -> Res<()> {
-    state.runner.stop(&id)
+    state.runner.stop(&id)?;
+    state.recheck_ports();
+    Ok(())
 }
 
 #[tauri::command]
@@ -174,11 +236,16 @@ fn main() {
             let dir = app.path().app_config_dir()?;
             let registry_path = dir.join("apps.json");
             let apps = store::load(&registry_path);
+            let (recheck, wake) = mpsc::channel();
             app.manage(AppState {
                 registry_path,
                 apps: Mutex::new(apps),
                 runner: Runner::default(),
+                listening: Mutex::new(HashMap::new()),
+                recheck: Mutex::new(recheck),
             });
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch_ports(handle, wake));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
