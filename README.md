@@ -13,7 +13,7 @@ output with one click.
   `app.py` / `main.py`; a plain `index.html`). You can change anything before saving.
 - **Start / Stop:** runs the command in that folder, with any environment variables you set.
   Stop ends the whole process tree (npm → node → vite), so nothing is left holding the port.
-- **Status:** grey = stopped, amber = starting, green = running and answering on its URL.
+- **Status:** each app is a window with its first letter: pale = stopped, dim = starting, lit = running and answering on its URL.
   If something else is already using an app's port, it says so.
 - **Open:** opens the app's URL in your default browser. **Folder** opens the project folder.
 - **Logs:** the last 1,000 lines of output for each app.
@@ -73,7 +73,7 @@ Run the tests with `cargo test` inside `src-tauri`.
 ## Layout
 
 ```
-ui/              the window: index.html, style.css, app.js
+ui/              the window: index.html, style.css, app.js, chrome.js (draws the chrome)
 src-tauri/src/
   main.rs        commands the window calls (list, save, start, stop, logs, open)
   runner.rs      starting/stopping processes, log capture, port checks

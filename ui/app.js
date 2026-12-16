@@ -60,10 +60,10 @@ async function call(cmd, args) {
 }
 
 function stateOf(a) {
-  if (a.running && (a.listening || !a.url)) return { cls: "ready", text: "Running" };
-  if (a.running) return { cls: "starting", text: "Starting…" };
-  if (a.listening) return { cls: "warn", text: "Port already in use" };
-  return { cls: "", text: "Stopped" };
+  if (a.running && (a.listening || !a.url)) return { cls: "ready", room: "on", text: "Running" };
+  if (a.running) return { cls: "starting", room: "starting", text: "Starting…" };
+  if (a.listening) return { cls: "warn", room: "off", text: "Port already in use" };
+  return { cls: "", room: "off", text: "Stopped" };
 }
 
 // ---------- list ----------
@@ -93,13 +93,15 @@ function render() {
     ...apps.map((a) => {
       const st = stateOf(a);
       const isBusy = busy.has(a.id);
+      const room = el("canvas", { class: "room", title: st.text });
+      Chrome.paintRoom(room, a.name, st.room);
       const mainBtn = a.running
         ? el("button", { class: "stop main-btn", disabled: isBusy, onclick: () => stop(a.id) }, icon("stop"), "Stop")
         : el("button", { class: "primary main-btn", disabled: isBusy, onclick: () => start(a.id) }, icon("start"), "Start");
       return el(
         "li",
         { class: "app" + (selectedLogId === a.id ? " selected" : "") },
-        el("span", { class: "dot " + st.cls, title: st.text }),
+        room,
         el(
           "div",
           { class: "info" },
@@ -296,6 +298,11 @@ $("#empty-add").addEventListener("click", () => openEditor(null));
 
 // ---------- go ----------
 
-refresh();
+const paintHeader = () => Chrome.paintSky($("#sky"));
+paintHeader();
+addEventListener("resize", paintHeader);
+
+// The windows are drawn with Anybody, so wait for it before the first list.
+document.fonts.load("800 40px Anybody", "a").finally(refresh);
 setInterval(refresh, 1500);
 setInterval(refreshLogs, 1000);

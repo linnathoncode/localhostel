@@ -8,12 +8,10 @@
 </head>
 <body>
   <header>
+    <canvas id="sky" aria-hidden="true"></canvas>
     <div class="brand">
-      <img class="logo" src="icon.svg" alt="" />
-      <div>
-        <h1>localhotel</h1>
-        <p id="summary" class="muted">Your local web apps</p>
-      </div>
+      <h1><img class="wordmark" src="wordmark.png" alt="localhotel" /></h1>
+      <p id="summary">Your local web apps</p>
     </div>
     <button id="add-btn" class="primary"><svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3.8v12.4M3.8 10h12.4"/></svg>Register app</button>
   </header>
@@ -67,6 +65,7 @@
   </dialog>
 
   <div id="toast" hidden></div>
+  <script src="chrome.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
