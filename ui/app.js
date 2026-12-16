@@ -68,12 +68,16 @@ function stateOf(a) {
 
 // ---------- list ----------
 
+// The windows are drawn with Anybody. It loads alongside the first list, not before it.
+const fontsReady = document.fonts.load("800 40px Anybody", "a").catch(() => {});
+
 async function refresh() {
   try {
     apps = await invoke("list_apps");
   } catch (e) {
     return;
   }
+  await fontsReady;
   render();
 }
 
@@ -298,11 +302,20 @@ $("#empty-add").addEventListener("click", () => openEditor(null));
 
 // ---------- go ----------
 
+Chrome.onLettersReady = () => {
+  lastRender = "";
+  render();
+};
+refresh();
 const paintHeader = () => Chrome.paintSky($("#sky"));
 paintHeader();
-addEventListener("resize", paintHeader);
+let resizeFrame = 0;
+addEventListener("resize", () => {
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(paintHeader);
+});
 
-// The windows are drawn with Anybody, so wait for it before the first list.
-document.fonts.load("800 40px Anybody", "a").finally(refresh);
+// Port checks happen in the background; this arrives as soon as one changes.
+window.__TAURI__.event.listen("apps-changed", refresh);
 setInterval(refresh, 1500);
 setInterval(refreshLogs, 1000);

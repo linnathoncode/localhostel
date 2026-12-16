@@ -114,9 +114,47 @@ window.Chrome = (() => {
     return small;
   }
 
+  // A letter takes tens of milliseconds to light, so each one is kept between launches.
+  // Bump the version when renderLetter changes.
+  const STORE = "localhotel.chrome-letters.v1";
+  let stored = {};
+  try {
+    stored = JSON.parse(localStorage.getItem(STORE)) || {};
+  } catch (_) {}
+
+  function fromStore(letter) {
+    const s = stored[letter];
+    if (!s) return null;
+    try {
+      const bytes = Uint8ClampedArray.from(atob(s.px), (c) => c.charCodeAt(0));
+      const c = makeCanvas(s.w, s.h);
+      c.getContext("2d").putImageData(new ImageData(bytes, s.w, s.h), 0, 0);
+      return c;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function toStore(letter, c) {
+    try {
+      const bytes = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      stored[letter] = { w: c.width, h: c.height, px: btoa(bin) };
+      localStorage.setItem(STORE, JSON.stringify(stored));
+    } catch (_) {}
+  }
+
   const letters = new Map();
   function chromeLetter(letter) {
-    if (!letters.has(letter)) letters.set(letter, renderLetter(letter));
+    if (!letters.has(letter)) {
+      let glyph = fromStore(letter);
+      if (!glyph) {
+        glyph = renderLetter(letter);
+        toStore(letter, glyph);
+      }
+      letters.set(letter, glyph);
+    }
     return letters.get(letter);
   }
 
@@ -133,10 +171,50 @@ window.Chrome = (() => {
   // ---------- windows ----------
 
   // state: "on" (lit chrome), "starting" (lights coming up) or "off" (pale and flat)
+  // Finished tiles, one per letter and state, so a list refresh only copies pixels.
+  const tiles = new Map();
+
+  // Letters not lit yet: their tiles show without the letter at first, and once the list is on
+  // screen the letters are lit and onLettersReady redraws it, so a new letter never holds up the list.
+  const unlit = new Set();
+  let onLettersReady = () => {};
+
   function paintRoom(canvas, name, state) {
     const letter = (name.match(/[\p{L}\p{N}]/u) || ["#"])[0].toLowerCase();
+    const key = letter + "|" + state;
+    if (!tiles.has(key)) {
+      if (!hasLetter(letter)) {
+        show(canvas, drawTile(null, state));
+        if (!unlit.size) requestAnimationFrame(() => setTimeout(lightUp, 0));
+        unlit.add(letter);
+        return;
+      }
+      tiles.set(key, drawTile(letter, state));
+    }
+    show(canvas, tiles.get(key));
+  }
+
+  function show(canvas, tile) {
+    canvas.width = canvas.height = tile.width;
+    canvas.getContext("2d").drawImage(tile, 0, 0);
+  }
+
+  function hasLetter(letter) {
+    if (letters.has(letter)) return true;
+    const glyph = fromStore(letter);
+    if (glyph) letters.set(letter, glyph);
+    return !!glyph;
+  }
+
+  function lightUp() {
+    for (const letter of unlit) chromeLetter(letter);
+    unlit.clear();
+    onLettersReady();
+  }
+
+  function drawTile(letter, state) {
     const size = ROOM * SCALE;
-    canvas.width = canvas.height = size;
+    const canvas = makeCanvas(size, size);
     const x = canvas.getContext("2d");
     const tile = (inset) => { x.beginPath(); x.roundRect(inset, inset, size - inset * 2, size - inset * 2, 11 * SCALE - inset); };
 
@@ -155,6 +233,7 @@ window.Chrome = (() => {
       tile(0); x.clip();
     }
 
+    if (letter === null) return canvas;
     const glyph = chromeLetter(letter);
     const w = glyph.width * SCALE;
     const h = glyph.height * SCALE;
@@ -169,6 +248,7 @@ window.Chrome = (() => {
     x.imageSmoothingEnabled = false;
     if (state === "starting") x.globalAlpha = 0.35;
     x.drawImage(state === "off" ? flat(glyph, "#aaa498") : glyph, ...at);
+    return canvas;
   }
 
   // ---------- header ----------
@@ -183,31 +263,38 @@ window.Chrome = (() => {
     const img = x.createImageData(w, h);
     const d = img.data;
     let seed = 7; // fixed, so the grain doesn't crawl while resizing
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // (seed * 16807) % 2147483647 in whole-number steps (Schrage's method): the same sequence,
+    // several times faster than a floating-point remainder.
+    const random = () => {
+      const hi = (seed / 127773) | 0;
+      seed = 16807 * (seed - hi * 127773) - 2836 * hi;
+      if (seed <= 0) seed += 2147483647;
+      return seed / 2147483647;
+    };
     const noise = () => (random() + random() + random() - 1.5) * 1.15;
     // darkness across the band, from below the curve to above it
-    const BAND = [[-1.4, 0], [-0.75, 0.17], [-0.32, 0.5], [-0.1, 0.84], [0, 1], [0.14, 0.94], [0.5, 0.5], [1.5, 0.19], [3.2, 0]];
+    const BU = [-1.4, -0.75, -0.32, -0.1, 0, 0.14, 0.5, 1.5, 3.2];
+    const BA = [0, 0.17, 0.5, 0.84, 1, 0.94, 0.5, 0.19, 0];
     const darkness = (u) => {
-      for (let i = 1; i < BAND.length; i++) {
-        const [u0, a] = BAND[i - 1];
-        const [u1, b] = BAND[i];
-        if (u <= u1) return u <= u0 ? a : a + ((b - a) * (u - u0)) / (u1 - u0);
+      if (u <= BU[0]) return 0;
+      for (let i = 1; i < 9; i++) {
+        if (u <= BU[i]) return BA[i - 1] + ((BA[i] - BA[i - 1]) * (u - BU[i - 1])) / (BU[i] - BU[i - 1]);
       }
       return 0;
     };
-    const center = [];
-    const half = [];
+    const center = new Float64Array(w);
+    const half = new Float64Array(w);
     for (let i = 0; i < w; i++) {
       const t = 1 - i / w;
       const top = 0.58 - 0.64 * Math.exp(-(t - 0.19) / 0.17);
       const bottom = 0.645 + 0.22 * Math.exp(-(t - 0.07) / 0.05) - 0.05 * Math.exp(-(((t - 0.36) / 0.24) ** 2));
-      center.push(((top + bottom) / 2 + 0.02) * h);
-      half.push(Math.min(h * 0.5, Math.max(h * 0.01, ((bottom - top) / 2) * h)));
+      center[i] = ((top + bottom) / 2 + 0.02) * h;
+      half[i] = Math.min(h * 0.5, Math.max(h * 0.01, ((bottom - top) / 2) * h));
     }
+    let k = 0;
     for (let y = 0; y < h; y++) {
-      for (let i = 0; i < w; i++) {
+      for (let i = 0; i < w; i++, k += 4) {
         const v = Math.max(0, darkness(((center[i] - y) / half[i]) * 0.45 + noise() * 0.16) + noise() * 0.03);
-        const k = (y * w + i) * 4;
         d[k] = 252 - v * 196;
         d[k + 1] = 251 - v * 193;
         d[k + 2] = 249 - v * 184;
@@ -217,5 +304,11 @@ window.Chrome = (() => {
     x.putImageData(img, 0, 0);
   }
 
-  return { paintRoom, paintSky };
+  return {
+    paintRoom,
+    paintSky,
+    set onLettersReady(fn) {
+      onLettersReady = fn;
+    },
+  };
 })();

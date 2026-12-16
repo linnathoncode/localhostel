@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -11,6 +11,7 @@ use std::time::Duration;
 use crate::store::AppEntry;
 
 const MAX_LOG_LINES: usize = 1000;
+const PROBE_TIMEOUT: Duration = Duration::from_millis(150);
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -264,17 +265,54 @@ pub fn host_port(url: &str) -> Option<(String, u16)> {
     }
 }
 
-/// Is something answering on this URL's port?
-pub fn is_listening(url: &str) -> bool {
+/// The addresses to try for a URL. "localhost" is both 127.0.0.1 and ::1 without asking the
+/// resolver, since a dev server may listen on either one.
+fn addrs_for(url: &str) -> Vec<SocketAddr> {
     let Some((host, port)) = host_port(url) else {
-        return false;
+        return Vec::new();
     };
-    let Ok(addrs) = (host.as_str(), port).to_socket_addrs() else {
-        return false;
-    };
-    addrs
-        .into_iter()
-        .any(|a| TcpStream::connect_timeout(&a, Duration::from_millis(150)).is_ok())
+    if host.eq_ignore_ascii_case("localhost") {
+        return vec![
+            SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
+        ];
+    }
+    (host.as_str(), port)
+        .to_socket_addrs()
+        .map(|a| a.collect())
+        .unwrap_or_default()
+}
+
+/// Is something answering on this URL's port? Tries every address at once, so a port that
+/// nobody listens on costs one timeout, not one per address. (On Windows a refused local
+/// connection isn't reported right away, so each try waits the full timeout.)
+pub fn is_listening(url: &str) -> bool {
+    let addrs = addrs_for(url);
+    let probe = |a: &SocketAddr| TcpStream::connect_timeout(a, PROBE_TIMEOUT).is_ok();
+    match addrs.as_slice() {
+        [] => false,
+        [one] => probe(one),
+        many => std::thread::scope(|s| {
+            let tries: Vec<_> = many.iter().map(|a| s.spawn(move || probe(a))).collect();
+            tries
+                .into_iter()
+                .fold(false, |up, t| t.join().unwrap_or(false) || up)
+        }),
+    }
+}
+
+/// Check many URLs at once. The whole sweep takes about one timeout however many apps there are.
+pub fn probe_all(urls: &[String]) -> HashMap<String, bool> {
+    std::thread::scope(|s| {
+        let tries: Vec<_> = urls
+            .iter()
+            .map(|u| (u, s.spawn(move || is_listening(u))))
+            .collect();
+        tries
+            .into_iter()
+            .map(|(u, t)| (u.clone(), t.join().unwrap_or(false)))
+            .collect()
+    })
 }
 
 #[cfg(test)]
@@ -297,6 +335,33 @@ mod tests {
         );
         assert_eq!(host_port("http://[::1]:8000/x"), Some(("::1".into(), 8000)));
         assert_eq!(host_port(""), None);
+    }
+
+    #[test]
+    fn localhost_means_both_loopbacks() {
+        let addrs = addrs_for("http://localhost:5173");
+        assert_eq!(addrs.len(), 2);
+        assert!(addrs
+            .iter()
+            .all(|a| a.ip().is_loopback() && a.port() == 5173));
+        assert!(addrs_for("").is_empty());
+    }
+
+    #[test]
+    fn probes_many_urls_at_once() {
+        let open = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let up = format!("http://127.0.0.1:{}", open.local_addr().unwrap().port());
+        // Unroutable, so these hang until the timeout, like a closed port on Windows does.
+        let slow: Vec<String> = (0..8)
+            .map(|i| format!("http://10.255.255.1:{}", 18000 + i))
+            .collect();
+        let mut urls = slow.clone();
+        urls.push(up.clone());
+        let t = std::time::Instant::now();
+        let got = probe_all(&urls);
+        assert!(t.elapsed() < PROBE_TIMEOUT * 4, "took {:?}", t.elapsed());
+        assert!(got[&up]);
+        assert!(slow.iter().all(|u| !got[u]));
     }
 
     #[test]
