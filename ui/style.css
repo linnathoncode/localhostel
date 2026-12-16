@@ -1,6 +1,6 @@
 /*
  * localhotel. Follows the portfolio design system: porcelain neutrals with faint paper grain,
- * one Print Ink accent (brass, from the app icon), engraved presses. Light and dark follow Windows.
+ * monochrome with a near-black ink accent (color only for status), engraved presses.
  */
 
 /* ---------- Fonts (bundled; latin-ext covers Turkish names and paths) ---------- */
@@ -17,7 +17,8 @@
 /* ---------- Tokens ---------- */
 
 :root {
-  color-scheme: light dark;
+  /* Always light. "light dark" here (and no "theme" in tauri.conf.json) would follow Windows again. */
+  color-scheme: light;
 
   --bg: light-dark(#fcfbf9, #131518);
   --sub: light-dark(#f4f2ec, #191c20);
@@ -31,12 +32,12 @@
   --neg: light-dark(#b8423a, #df6b62);
   --signal: light-dark(#87502f, #ffc391);
 
-  /* Print Ink: brass, the mid-stop of icon.svg. */
-  --cta: light-dark(#8c6418, #735317);
-  --accent: light-dark(#8c6418, #d0a042);
-  --cta-hover: light-dark(#7e5b19, #86621f);
-  --cta-press: light-dark(#755519, #5d4312);
-  --on-cta: light-dark(#fcfbf9, #f6f7f8);
+  /* Print Ink: near-black, the mid-stop of icon.svg. */
+  --cta: light-dark(#24272d, #d9d8d2);
+  --accent: light-dark(#24272d, #f0efea);
+  --cta-hover: light-dark(#3d424b, #f0efea);
+  --cta-press: light-dark(#121418, #bdbcb6);
+  --on-cta: light-dark(#fcfbf9, #181a1f);
   --sel: color-mix(in srgb, var(--cta) 12%, var(--bg));
 
   --font-ui: "Inter", system-ui, "Segoe UI", sans-serif;
@@ -51,8 +52,8 @@
   --ease: linear(0, 0.48 12.5%, 0.73 25%, 0.86 37.5%, 0.93 50%, 0.963 62.5%, 0.981 75%, 0.99 87.5%, 1);
   --press-inset: inset 1px 1px 0 light-dark(rgb(61 47 23 / 28%), rgb(0 0 0 / 58%)),
     inset -1px -1px 0 light-dark(rgb(255 255 255 / 83%), rgb(255 255 255 / 28%));
-  --press-inset-cta: inset 1px 1px 0 light-dark(rgb(48 32 4 / 42%), rgb(18 12 1 / 60%)),
-    inset -1px -1px 0 light-dark(rgb(255 236 196 / 36%), rgb(255 222 160 / 20%));
+  --press-inset-cta: inset 1px 1px 0 light-dark(rgb(0 0 0 / 60%), rgb(0 0 0 / 40%)),
+    inset -1px -1px 0 light-dark(rgb(255 255 255 / 30%), rgb(255 255 255 / 60%));
   --surface-rim: light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 7%));
 }
 
