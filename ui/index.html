@@ -9,13 +9,13 @@
 <body>
   <header>
     <div class="brand">
-      <span class="logo">🏨</span>
+      <img class="logo" src="icon.svg" alt="" />
       <div>
         <h1>localhotel</h1>
         <p id="summary" class="muted">Your local web apps</p>
       </div>
     </div>
-    <button id="add-btn" class="primary">+ Register app</button>
+    <button id="add-btn" class="primary"><svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3.8v12.4M3.8 10h12.4"/></svg>Register app</button>
   </header>
 
   <main>
@@ -23,7 +23,7 @@
     <div id="empty" class="empty" hidden>
       <p>No apps yet.</p>
       <p class="muted">Register a project folder and its start command, then run it with one click.</p>
-      <button id="empty-add" class="primary">+ Register your first app</button>
+      <button id="empty-add" class="primary"><svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3.8v12.4M3.8 10h12.4"/></svg>Register your first app</button>
     </div>
   </main>
 
@@ -32,7 +32,7 @@
       <strong id="log-title">Logs</strong>
       <span class="spacer"></span>
       <label class="muted small"><input type="checkbox" id="log-follow" checked /> Follow</label>
-      <button id="log-close" class="ghost small">Close</button>
+      <button id="log-close" class="ghost small"><svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M4.8 4.8l10.4 10.4M15.2 4.8L4.8 15.2"/></svg>Close</button>
     </div>
     <pre id="log-body"></pre>
   </section>

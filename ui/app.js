@@ -24,6 +24,23 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+// 20x20 glyphs in the design system's style (file, edit and remove are its own drawings).
+const ICONS = {
+  start: '<path d="M6.4 4.4v11.2L15.4 10Z" fill="currentColor" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/>',
+  stop: '<rect x="4.6" y="4.6" width="10.8" height="10.8" rx="2.4" fill="currentColor"/>',
+  open: '<path d="M8.4 4.2H5.6a1.8 1.8 0 0 0-1.8 1.8v8.4a1.8 1.8 0 0 0 1.8 1.8H14a1.8 1.8 0 0 0 1.8-1.8v-2.8M11.6 3.8h4.6v4.6M15.8 4.2 9.4 10.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  logs: '<path d="M5.5 3.2h5.8l4.2 4.2v8.2a1.8 1.8 0 0 1-1.8 1.8H5.5a1.8 1.8 0 0 1-1.8-1.8V5a1.8 1.8 0 0 1 1.8-1.8Z" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/><path d="M10.8 3.2V8h4.7L10.8 3.2Z" fill="currentColor"/>',
+  edit: '<path fill-rule="evenodd" clip-rule="evenodd" d="M8.7 2.5a1.3 1.3 0 0 1 2.6 0l.2 1.2a5.8 5.8 0 0 1 1.7.7l1-.7a1.3 1.3 0 0 1 1.8 1.8l-.7 1c.3.5.5 1.1.7 1.7l1.2.2a1.3 1.3 0 0 1 0 2.6l-1.2.2a5.8 5.8 0 0 1-.7 1.7l.7 1a1.3 1.3 0 0 1-1.8 1.8l-1-.7a5.8 5.8 0 0 1-1.7.7l-.2 1.2a1.3 1.3 0 0 1-2.6 0l-.2-1.2a5.8 5.8 0 0 1-1.7-.7l-1 .7a1.3 1.3 0 0 1-1.8-1.8l.7-1a5.8 5.8 0 0 1-.7-1.7l-1.2-.2a1.3 1.3 0 0 1 0-2.6l1.2-.2c.2-.6.4-1.2.7-1.7l-.7-1a1.3 1.3 0 0 1 1.8-1.8l1 .7c.5-.3 1.1-.5 1.7-.7l.2-1.2ZM10 7.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z" fill="currentColor"/>',
+  folder: '<path d="M3.4 14.6V5.8A1.6 1.6 0 0 1 5 4.2h2.8l1.9 2.2H15a1.6 1.6 0 0 1 1.6 1.6v6.6a1.6 1.6 0 0 1-1.6 1.6H5a1.6 1.6 0 0 1-1.6-1.6Z" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/><path d="M3.4 8.6h13.2" stroke="currentColor" stroke-width="2.3"/>',
+  remove: '<path d="M4 5.8h12M8 3.2h4M6 5.8l.8 10.2a1.8 1.8 0 0 0 1.8 1.6h2.8a1.8 1.8 0 0 0 1.8-1.6L14 5.8M10 9v5.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+
+function icon(name) {
+  const t = document.createElement("template");
+  t.innerHTML = `<svg class="ui-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">${ICONS[name]}</svg>`;
+  return t.content.firstChild;
+}
+
 let toastTimer;
 function toast(msg) {
   const t = $("#toast");
@@ -77,8 +94,8 @@ function render() {
       const st = stateOf(a);
       const isBusy = busy.has(a.id);
       const mainBtn = a.running
-        ? el("button", { class: "stop main-btn", disabled: isBusy, onclick: () => stop(a.id) }, "Stop")
-        : el("button", { class: "primary main-btn", disabled: isBusy, onclick: () => start(a.id) }, "Start");
+        ? el("button", { class: "stop main-btn", disabled: isBusy, onclick: () => stop(a.id) }, icon("stop"), "Stop")
+        : el("button", { class: "primary main-btn", disabled: isBusy, onclick: () => start(a.id) }, icon("start"), "Start");
       return el(
         "li",
         { class: "app" + (selectedLogId === a.id ? " selected" : "") },
@@ -88,17 +105,17 @@ function render() {
           { class: "info" },
           el("div", { class: "name" }, a.name, el("span", { class: "state " + st.cls }, st.text)),
           el("div", { class: "meta" }, el("code", {}, a.command), "  ·  ", a.url || "no URL"),
-          el("div", { class: "meta", title: a.dir }, a.dir)
+          el("div", { class: "meta dir", title: a.dir }, a.dir)
         ),
         el(
           "div",
           { class: "buttons" },
           mainBtn,
-          el("button", { disabled: !a.url, title: a.url || "Add a URL to open it", onclick: () => call("open_in_browser", { id: a.id }) }, "Open"),
-          el("button", { onclick: () => showLogs(a.id) }, "Logs"),
-          el("button", { onclick: () => openEditor(a) }, "Edit"),
-          el("button", { title: "Open the folder", onclick: () => call("open_folder", { id: a.id }) }, "Folder"),
-          el("button", { class: "danger", onclick: () => remove(a) }, "Remove")
+          el("button", { class: "icon", "aria-label": "Open", disabled: !a.url, title: a.url ? `Open ${a.url}` : "Add a URL to open it", onclick: () => call("open_in_browser", { id: a.id }) }, icon("open")),
+          el("button", { class: "icon", "aria-label": "Logs", title: "Logs", onclick: () => showLogs(a.id) }, icon("logs")),
+          el("button", { class: "icon", "aria-label": "Edit", title: "Edit", onclick: () => openEditor(a) }, icon("edit")),
+          el("button", { class: "icon", "aria-label": "Folder", title: "Open the folder", onclick: () => call("open_folder", { id: a.id }) }, icon("folder")),
+          el("button", { class: "icon danger", "aria-label": "Remove", title: "Remove", onclick: () => remove(a) }, icon("remove"))
         )
       );
     })
