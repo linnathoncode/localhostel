@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read};
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -315,6 +315,75 @@ pub fn probe_all(urls: &[String]) -> HashMap<String, bool> {
     })
 }
 
+/// Is the URL on this computer (localhost, 127.0.0.1, ::1, 0.0.0.0)? Only those ports can be
+/// checked or moved.
+pub fn local_port(url: &str) -> Option<u16> {
+    let (host, port) = host_port(url)?;
+    let local = host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+    local.then_some(port)
+}
+
+/// Could a dev server listen on this port right now? Binding shows most ports in use straight
+/// away; a server bound to only one loopback address can slip past that on Windows, so the
+/// caller also asks `is_listening` for the few ports it offers.
+fn binds(port: u16) -> bool {
+    let addrs: [IpAddr; 4] = [
+        Ipv4Addr::LOCALHOST.into(),
+        Ipv4Addr::UNSPECIFIED.into(),
+        Ipv6Addr::LOCALHOST.into(),
+        Ipv6Addr::UNSPECIFIED.into(),
+    ];
+    // In use, or (on Windows) in a range the system has reserved. Any other error, like a
+    // computer with no IPv6, isn't a reason to call the port taken.
+    addrs.iter().all(|ip| match TcpListener::bind((*ip, port)) {
+        Ok(_) => true,
+        Err(e) => !matches!(
+            e.kind(),
+            std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+        ),
+    })
+}
+
+/// Is anything on this computer using the port?
+pub fn port_in_use(port: u16) -> bool {
+    !binds(port) || is_listening(&format!("http://localhost:{port}"))
+}
+
+/// Up to `count` free ports from `near` upward, leaving out the ones in `avoid`. The bind check
+/// runs on each in turn (it's instant); the slower connect check runs on the short list at once.
+pub fn free_ports(near: u16, count: usize, avoid: &[u16]) -> Vec<u16> {
+    let start = if near < 1024 { 3000 } else { near };
+    let mut out = Vec::new();
+    let mut next = start;
+    while out.len() < count && next < start.saturating_add(400) {
+        let batch: Vec<u16> = (next..=start.saturating_add(400))
+            .filter(|p| !avoid.contains(p) && binds(*p))
+            .take(count - out.len())
+            .collect();
+        let Some(&last) = batch.last() else { break };
+        next = last.saturating_add(1);
+        let urls: Vec<String> = batch
+            .iter()
+            .map(|p| format!("http://localhost:{p}"))
+            .collect();
+        let answered = probe_all(&urls);
+        out.extend(
+            batch
+                .iter()
+                .zip(&urls)
+                .filter(|(_, u)| !answered[*u])
+                .map(|(p, _)| *p),
+        );
+        if last == u16::MAX {
+            break;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,6 +431,20 @@ mod tests {
         assert!(t.elapsed() < PROBE_TIMEOUT * 4, "took {:?}", t.elapsed());
         assert!(got[&up]);
         assert!(slow.iter().all(|u| !got[u]));
+    }
+
+    #[test]
+    fn finds_free_ports_and_skips_taken_ones() {
+        let taken = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = taken.local_addr().unwrap().port();
+        assert!(port_in_use(port));
+        let near = port.min(65000);
+        let free = free_ports(near, 3, &[port.wrapping_add(1)]);
+        assert_eq!(free.len(), 3);
+        assert!(!free.contains(&port) && !free.contains(&port.wrapping_add(1)));
+        assert_eq!(local_port("http://localhost:5173/app"), Some(5173));
+        assert_eq!(local_port("http://127.0.0.1:8000"), Some(8000));
+        assert_eq!(local_port("https://example.com"), None);
     }
 
     #[test]

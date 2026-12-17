@@ -1,5 +1,5 @@
 [package]
-name = "localhotel"
+name = "localhostel"
 version = "0.1.0"
 description = "Register your localhost web apps and run them with one click"
 edition = "2021"

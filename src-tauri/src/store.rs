@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,10 @@ pub struct AppEntry {
     pub url: String,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// A small picture shown next to the app, as a data: URL. Optional; the list falls back to
+    /// the app's first letter.
+    #[serde(default)]
+    pub icon: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -58,97 +62,17 @@ pub fn new_id() -> String {
     format!("{nanos:x}")
 }
 
-/// Suggest a name, start command and URL from what's in a project folder.
-pub fn detect(dir: &Path) -> AppEntry {
-    let name = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let mut entry = AppEntry {
-        name,
-        dir: dir.to_string_lossy().to_string(),
-        ..Default::default()
-    };
-
-    let pkg = dir.join("package.json");
-    if let Ok(text) = fs::read_to_string(&pkg) {
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        let pm = if dir.join("pnpm-lock.yaml").exists() {
-            "pnpm"
-        } else if dir.join("yarn.lock").exists() {
-            "yarn"
-        } else if dir.join("bun.lockb").exists() || dir.join("bun.lock").exists() {
-            "bun"
-        } else {
-            "npm"
-        };
-        let scripts = json.get("scripts");
-        let script = ["dev", "start", "serve", "preview"]
-            .into_iter()
-            .find(|s| scripts.and_then(|x| x.get(*s)).is_some());
-        if let Some(s) = script {
-            entry.command = if pm == "npm" && s != "start" {
-                format!("npm run {s}")
-            } else {
-                format!("{pm} {s}")
-            };
-        }
-        let has_dep = |d: &str| {
-            ["dependencies", "devDependencies"]
-                .iter()
-                .any(|k| json.get(k).and_then(|x| x.get(d)).is_some())
-        };
-        entry.url = if has_dep("vite") {
-            "http://localhost:5173".into()
-        } else if has_dep("@angular/core") {
-            "http://localhost:4200".into()
-        } else if has_dep("astro") {
-            "http://localhost:4321".into()
-        } else {
-            "http://localhost:3000".into()
-        };
-        if let Some(n) = json.get("name").and_then(|n| n.as_str()) {
-            if !n.is_empty() {
-                entry.name = n.to_string();
-            }
-        }
-        return entry;
+/// The app used to be called localhotel, and its config folder was named after it. On the first run
+/// under the new name, copy the old registry over so every registered app is still there. The old
+/// file stays where it was, untouched.
+pub fn migrate(path: &Path, old: &Path) {
+    if path.exists() || !old.is_file() {
+        return;
     }
-
-    let python = python_for(dir);
-    if dir.join("manage.py").exists() {
-        entry.command = format!("{python} manage.py runserver");
-        entry.url = "http://localhost:8000".into();
-    } else if let Some(f) = ["app.py", "main.py", "server.py"]
-        .into_iter()
-        .find(|f| dir.join(f).exists())
-    {
-        entry.command = format!("{python} {f}");
-        entry.url = if f == "app.py" {
-            "http://localhost:5000".into()
-        } else {
-            "http://localhost:8000".into()
-        };
-    } else if dir.join("index.html").exists() {
-        entry.command = format!("{python} -m http.server 8080");
-        entry.url = "http://localhost:8080".into();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
     }
-    entry
-}
-
-/// Use the project's own virtualenv if it has one.
-fn python_for(dir: &Path) -> String {
-    for venv in [".venv", "venv"] {
-        let win: PathBuf = [venv, "Scripts", "python.exe"].iter().collect();
-        let unix: PathBuf = [venv, "bin", "python"].iter().collect();
-        if cfg!(windows) && dir.join(&win).exists() {
-            return win.to_string_lossy().to_string();
-        }
-        if !cfg!(windows) && dir.join(&unix).exists() {
-            return unix.to_string_lossy().to_string();
-        }
-    }
-    if cfg!(windows) { "python" } else { "python3" }.to_string()
+    let _ = fs::copy(old, path);
 }
 
 #[cfg(test)]
@@ -156,19 +80,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_vite_project() {
-        let dir = std::env::temp_dir().join(format!("lh-test-{}", new_id()));
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("package.json"),
-            r#"{"name":"my-site","scripts":{"dev":"vite"},"devDependencies":{"vite":"^6"}}"#,
-        )
-        .unwrap();
-        let e = detect(&dir);
-        assert_eq!(e.name, "my-site");
-        assert_eq!(e.command, "npm run dev");
-        assert_eq!(e.url, "http://localhost:5173");
-        fs::remove_dir_all(&dir).unwrap();
+    fn migrates_the_old_registry_once() {
+        let root = std::env::temp_dir().join(format!("lh-test-{}", new_id()));
+        let old = root.join("com.linnathoncode.localhotel").join("apps.json");
+        let new = root.join("com.linnathoncode.localhostel").join("apps.json");
+        let apps = vec![AppEntry {
+            id: "a".into(),
+            name: "A".into(),
+            dir: "/tmp".into(),
+            command: "echo hi".into(),
+            ..Default::default()
+        }];
+        save(&old, &apps).unwrap();
+        migrate(&new, &old);
+        assert_eq!(load(&new).len(), 1);
+        // Once the new one exists, the old one never overwrites it.
+        save(&new, &[]).unwrap();
+        migrate(&new, &old);
+        assert_eq!(load(&new).len(), 0);
+        assert!(old.exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -184,6 +115,7 @@ mod tests {
             command: "echo hi".into(),
             url: "http://localhost:4000".into(),
             env,
+            icon: "data:image/png;base64,AA==".into(),
         }];
         save(&path, &apps).unwrap();
         let back = load(&path);

@@ -1,6 +1,7 @@
 // No console window behind the app on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod discover;
 mod runner;
 mod store;
 
@@ -164,12 +165,104 @@ async fn remove_app(state: State<'_, AppState>, id: String) -> Res<()> {
     Ok(())
 }
 
+/// The ports that the other registered apps use, with their names.
+fn ports_of_others(state: &AppState, except: &str) -> Vec<(u16, String, String)> {
+    state
+        .apps
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|a| a.id != except)
+        .filter_map(|a| Some((runner::local_port(&a.url)?, a.name.clone(), a.id.clone())))
+        .collect()
+}
+
+#[derive(Serialize)]
+struct PortCheck {
+    port: u16,
+    /// Nothing listens there and no other registered app uses it.
+    free: bool,
+    /// The registered app that uses it, if one does.
+    app: String,
+    /// Something is listening on it right now.
+    busy: bool,
+    /// Free ports from the asked-for one upward, for the user to pick from.
+    suggestions: Vec<u16>,
+}
+
+fn check(state: &AppState, port: u16, near: u16, except: &str) -> PortCheck {
+    let others = ports_of_others(state, except);
+    let app = others
+        .iter()
+        .find(|(p, ..)| *p == port)
+        .map(|(_, n, _)| n.clone())
+        .unwrap_or_default();
+    let busy = port != 0 && runner::port_in_use(port);
+    let avoid: Vec<u16> = others.iter().map(|(p, ..)| *p).collect();
+    PortCheck {
+        port,
+        free: port != 0 && app.is_empty() && !busy,
+        app,
+        busy,
+        suggestions: runner::free_ports(near.max(1), 5, &avoid),
+    }
+}
+
+/// Is `port` free for the app being registered or edited (`id`, empty for a new one)? Also lists
+/// free ports from `near` (the framework's default) upward.
+#[tauri::command]
+async fn check_port(
+    state: State<'_, AppState>,
+    port: u16,
+    near: u16,
+    id: String,
+) -> Res<PortCheck> {
+    Ok(check(&state, port, near, &id))
+}
+
 #[tauri::command]
 async fn start_app(state: State<'_, AppState>, id: String) -> Res<()> {
     let app = find(&state, &id)?;
+    // Check the port again first: something may have taken it since the app was registered.
+    if let Some(port) = runner::local_port(&app.url) {
+        let running_twin = ports_of_others(&state, &id)
+            .into_iter()
+            .find(|(p, _, other)| *p == port && state.runner.is_running(other));
+        if let Some((_, name, _)) = running_twin {
+            let c = check(&state, port, port, &id);
+            return Err(format!(
+                "Port {port} is in use by {name}, which is running. Stop {name}, or edit {} to use a free port{}.",
+                app.name,
+                list_ports(&c.suggestions)
+            ));
+        }
+        if runner::port_in_use(port) {
+            let c = check(&state, port, port, &id);
+            return Err(format!(
+                "Something else on this computer is already using port {port}, so {} can't start there. Edit it to use a free port{}.",
+                app.name,
+                list_ports(&c.suggestions)
+            ));
+        }
+    }
     state.runner.start(&app)?;
     state.recheck_ports();
     Ok(())
+}
+
+fn list_ports(ports: &[u16]) -> String {
+    match ports {
+        [] => String::new(),
+        [one] => format!(", like {one}"),
+        many => format!(
+            ", like {}",
+            many.iter()
+                .take(3)
+                .map(|p| p.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
 }
 
 #[tauri::command]
@@ -203,24 +296,24 @@ async fn open_folder(app: tauri::AppHandle, state: State<'_, AppState>, id: Stri
         .map_err(|e| e.to_string())
 }
 
-/// Ask for a folder, then suggest a name, command and URL from what's in it.
+/// Ask for a folder, then look for the ways to start what's in it.
 #[tauri::command]
-async fn pick_folder(app: tauri::AppHandle) -> Res<Option<AppEntry>> {
+async fn pick_folder(app: tauri::AppHandle) -> Res<Option<discover::Discovery>> {
     let picked = app.dialog().file().blocking_pick_folder();
     let Some(picked) = picked else {
         return Ok(None);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
-    Ok(Some(store::detect(&path)))
+    Ok(Some(discover::discover(&path)))
 }
 
 #[tauri::command]
-async fn detect_folder(dir: String) -> Res<AppEntry> {
+async fn detect_folder(dir: String) -> Res<discover::Discovery> {
     let path = Path::new(dir.trim());
     if !path.is_dir() {
         return Err(format!("Folder not found: {dir}"));
     }
-    Ok(store::detect(path))
+    Ok(discover::discover(path))
 }
 
 #[tauri::command]
@@ -235,6 +328,14 @@ fn main() {
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let registry_path = dir.join("apps.json");
+            if let Some(parent) = dir.parent() {
+                store::migrate(
+                    &registry_path,
+                    &parent
+                        .join("com.linnathoncode.localhotel")
+                        .join("apps.json"),
+                );
+            }
             let apps = store::load(&registry_path);
             let (recheck, wake) = mpsc::channel();
             app.manage(AppState {
@@ -259,13 +360,14 @@ fn main() {
             open_folder,
             pick_folder,
             detect_folder,
+            check_port,
             registry_location,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building localhotel");
+        .expect("error while building localhostel");
 
     app.run(|handle, event| {
-        // Don't leave dev servers running after localhotel closes.
+        // Don't leave dev servers running after localhostel closes.
         if let RunEvent::Exit = event {
             if let Some(state) = handle.try_state::<AppState>() {
                 state.runner.stop_all();

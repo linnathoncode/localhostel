@@ -1,4 +1,4 @@
-// localhotel UI. Plain JS, no build step. Talks to the Rust side via Tauri's invoke.
+// localhostel UI. Plain JS, no build step. Talks to the Rust side via Tauri's invoke.
 const invoke = window.__TAURI__.core.invoke;
 const $ = (sel) => document.querySelector(sel);
 
@@ -102,15 +102,20 @@ function render() {
       const mainBtn = a.running
         ? el("button", { class: "stop main-btn", disabled: isBusy, onclick: () => stop(a.id) }, icon("stop"), "Stop")
         : el("button", { class: "primary main-btn", disabled: isBusy, onclick: () => start(a.id) }, icon("start"), "Start");
+      // The app's own icon sits on its window when it has one; the window keeps its first letter otherwise.
+      const tile = a.icon ? el("span", { class: "tile" }, room, el("img", { class: "app-icon", src: a.icon, alt: "" })) : room;
+      const link = a.url
+        ? el("a", { class: "url", href: a.url, title: `Open ${a.url}`, onclick: (e) => { e.preventDefault(); call("open_in_browser", { id: a.id }); } }, a.url.replace(/^https?:\/\//, ""))
+        : "no URL";
       return el(
         "li",
         { class: "app" + (selectedLogId === a.id ? " selected" : "") },
-        room,
+        tile,
         el(
           "div",
           { class: "info" },
           el("div", { class: "name" }, a.name, el("span", { class: "state " + st.cls }, st.text)),
-          el("div", { class: "meta" }, el("code", {}, a.command), "  ·  ", a.url || "no URL"),
+          el("div", { class: "meta" }, el("code", {}, a.command), "  ·  ", link),
           el("div", { class: "meta dir", title: a.dir }, a.dir)
         ),
         el(
@@ -157,7 +162,7 @@ async function stop(id) {
 async function remove(a) {
   const msg = a.running
     ? `Stop and remove ${a.name}? Its files stay where they are.`
-    : `Remove ${a.name} from localhotel? Its files stay where they are.`;
+    : `Remove ${a.name} from localhostel? Its files stay where they are.`;
   if (!confirm(msg)) return;
   await call("remove_app", { id: a.id });
   if (selectedLogId === a.id) hideLogs();
@@ -232,34 +237,276 @@ function openEditor(a) {
   form.url.value = a ? a.url : "";
   form.env.value = a ? envToText(a.env) : "";
   $("#editor-error").hidden = true;
+  hideDiscovery();
+  setIcon(a ? a.icon || "" : "", "");
+  iconAuto = "";
   dialog.showModal();
   form.dir.focus();
 }
 
-// Fill blank fields from what's in the folder (package.json, manage.py, ...).
-function applyGuess(guess) {
-  if (!guess) return;
-  form.dir.value = guess.dir;
-  for (const f of ["name", "command", "url"]) {
-    if (!form[f].value.trim() && guess[f]) form[f].value = guess[f];
-  }
+// ---------- discovery ----------
+
+// What the last discovery filled in. A field still holding that value was never touched by hand, so
+// a new folder or a different pick can replace it; anything typed stays.
+let autoFilled = { name: "", command: "", url: "" };
+let autoEnv = ""; // the KEY=value line discovery added for a port, if any
+let discoverRun = 0;
+let portRun = 0;
+
+function fill(field, value) {
+  const cur = form[field].value.trim();
+  if (cur && cur !== autoFilled[field]) return;
+  form[field].value = value || "";
+  autoFilled[field] = value || "";
 }
 
-$("#browse").addEventListener("click", async () => {
-  try {
-    applyGuess(await invoke("pick_folder"));
-  } catch (e) {
-    showFormError(String(e));
+// Add, change or take out the one env line that picking a port added; lines typed by hand stay.
+function setAutoEnv(line) {
+  const lines = form.env.value.split(/\r?\n/).filter((l) => l.trim() && l !== autoEnv);
+  if (line) lines.push(line);
+  form.env.value = lines.join("\n");
+  autoEnv = line || "";
+}
+
+function useWay(way) {
+  form.dir.value = way.dir;
+  if (way.name) fill("name", way.name);
+  fill("command", way.command);
+  fill("url", way.url);
+  setAutoEnv("");
+  suggestIcon(way);
+  showPort(way);
+}
+
+// Point the app at another port: through its command where it takes one, else an env variable.
+function usePort(way, port) {
+  fill("url", `http://localhost:${port}`);
+  if (way.port_command) fill("command", port === way.port ? way.command : way.port_command.replaceAll("{port}", port));
+  else if (way.port_env) setAutoEnv(port === way.port ? "" : `${way.port_env}=${port}`);
+}
+
+// A port the project sets and that's free is used as is. Otherwise (no port set, or it's taken)
+// offer a few free ones, the first free one from the framework's default up already picked.
+async function showPort(way) {
+  const run = ++portRun;
+  const box = $("#port-box"), msg = $("#port-msg"), choices = $("#port-choices");
+  if (!way.port) {
+    box.hidden = true;
+    return;
   }
+  let c;
+  try {
+    c = await invoke("check_port", { port: way.port, near: way.port, id: editingId || "" });
+  } catch (_) {
+    box.hidden = true;
+    return;
+  }
+  if (run !== portRun) return;
+  box.hidden = false;
+  choices.replaceChildren();
+  const taken = c.app ? `already used by ${c.app}` : "in use by another program right now";
+  if (way.port_stated && c.free) {
+    msg.textContent = `Port ${way.port} is free. It's set in ${way.url_from}.`;
+    box.className = "ok";
+    return;
+  }
+  box.className = c.free ? "" : "warn";
+  msg.textContent = way.port_stated
+    ? `Port ${way.port}, set in ${way.url_from}, is ${taken}.`
+    : c.free
+      ? `The project doesn't set a port, so pick a free one. ${way.port} is ${way.url_from}.`
+      : `The project doesn't set a port, and ${way.url_from} (${way.port}) is ${taken}.`;
+  if (!way.port_command && !way.port_env) {
+    msg.textContent += ` This app picks its port itself, so change it in ${way.port_stated ? way.url_from : "its config"} to move it.`;
+    return;
+  }
+  if (!c.suggestions.length) return;
+  msg.textContent += " Free ports:";
+  choices.replaceChildren(
+    ...c.suggestions.map((p, i) => {
+      const radio = el("input", { type: "radio", name: "port", checked: i === 0 });
+      radio.addEventListener("change", () => usePort(way, p));
+      return el("label", { class: "port" }, radio, String(p));
+    }),
+  );
+  usePort(way, c.suggestions[0]);
+}
+
+// Show what the folder was checked for, then every way found to start it, grouped by app.
+async function showDiscovery(lookup) {
+  const run = ++discoverRun;
+  const box = $("#discover"), title = $("#discover-title"), list = $("#discover-checks");
+  const ways = $("#ways"), note = $("#discover-note");
+  let found;
+  try {
+    found = await lookup();
+  } catch (e) {
+    if (run === discoverRun) showFormError(String(e));
+    return;
+  }
+  if (run !== discoverRun || !found) return; // a newer pick, or the folder dialog was cancelled
+  box.hidden = false;
+  $("#port-box").hidden = true;
+  title.textContent = "Looking for ways to run it…";
+  ways.replaceChildren();
+  note.hidden = true;
+  list.hidden = false;
+  // Tick each kind of setup off in turn, so it's clear what was looked for. Instant with reduced motion.
+  const step = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 32;
+  const items = found.checks.map((c) => el("li", {}, c.label));
+  list.replaceChildren(...items);
+  for (let i = 0; i < items.length; i++) {
+    if (step) await new Promise((r) => setTimeout(r, step));
+    if (run !== discoverRun) return;
+    items[i].className = found.checks[i].found ? "yes" : "no";
+  }
+  if (step) await new Promise((r) => setTimeout(r, 180));
+  if (run !== discoverRun) return;
+
+  form.dir.value = found.dir;
+  fill("name", found.name);
+  const looked = `Looked in ${found.folders} folder${found.folders === 1 ? "" : "s"} in ${found.millis} ms.`;
+  if (!found.ways.length) {
+    title.textContent = "No start command found";
+    const checked = found.checks.map((c) => c.label).join(", ");
+    note.textContent = `Checked for ${checked}. ${looked} Type the command you'd run in a terminal in that folder, and its URL if it has one.`;
+    note.hidden = false;
+    fill("command", "");
+    fill("url", "");
+    form.command.focus();
+    return;
+  }
+  list.hidden = true;
+  const apps = [...new Set(found.ways.map((w) => w.dir))];
+  const n = found.ways.length;
+  title.textContent =
+    apps.length > 1
+      ? `Found ${apps.length} apps in ${found.name}. Pick the one to register:`
+      : n === 1
+        ? `Found a way to run ${found.ways[0].name}`
+        : `Found ${n} ways to run ${found.ways[0].name}`;
+  ways.className = "ways";
+  const rows = [];
+  for (const dir of apps) {
+    const group = found.ways.filter((w) => w.dir === dir);
+    if (apps.length > 1) rows.push(el("p", { class: "group" }, group[0].name, group[0].rel ? el("small", {}, ` ${group[0].rel}`) : null));
+    for (const w of group) {
+      const radio = el("input", { type: "radio", name: "way", checked: w === found.ways[0] });
+      radio.addEventListener("change", () => useWay(w));
+      const where = w.port ? `localhost:${w.port}, ${w.url_from}` : "no port found";
+      rows.push(el("label", { class: "way" }, radio, el("code", {}, w.command), el("small", {}, `${w.source} · ${where}`)));
+    }
+  }
+  ways.replaceChildren(...rows);
+  note.textContent = looked;
+  note.hidden = false;
+  useWay(found.ways[0]);
+}
+
+function hideDiscovery() {
+  discoverRun++;
+  portRun++;
+  $("#discover").hidden = true;
+  $("#port-box").hidden = true;
+  autoFilled = { name: "", command: "", url: "" };
+  autoEnv = "";
+}
+
+// A URL typed by hand gets the same port check, as a note.
+form.url.addEventListener("change", async () => {
+  const m = form.url.value.match(/^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0):(\d+)/i);
+  const box = $("#port-box");
+  if (!m) return;
+  portRun++;
+  const port = Number(m[1]);
+  let c;
+  try {
+    c = await invoke("check_port", { port, near: port, id: editingId || "" });
+  } catch (_) {
+    return;
+  }
+  $("#port-choices").replaceChildren();
+  box.hidden = c.free;
+  box.className = "warn";
+  const others = c.suggestions.length ? ` Free ports nearby: ${c.suggestions.slice(0, 3).join(", ")}.` : "";
+  $("#port-msg").textContent = `Port ${port} is ${c.app ? `already used by ${c.app}` : "in use by another program right now"}.${others}`;
 });
 
-form.dir.addEventListener("change", async () => {
+// ---------- icon ----------
+
+let formIcon = "";
+let iconAuto = ""; // the icon discovery suggested; one picked by hand isn't replaced
+
+function setIcon(src, from) {
+  formIcon = src || "";
+  const box = $("#icon-preview");
+  box.replaceChildren(formIcon ? el("img", { src: formIcon, alt: "" }) : (form.name.value.trim()[0] || "?").toUpperCase());
+  box.classList.toggle("letter", !formIcon);
+  $("#icon-clear").hidden = !formIcon;
+  $("#icon-from").textContent = from || "";
+}
+
+// Any picture becomes a 64px PNG, so the registry stays small.
+function shrink(src) {
+  return new Promise((done) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const w = img.naturalWidth || 64, h = img.naturalHeight || 64;
+      const k = Math.min(64 / w, 64 / h);
+      const g = c.getContext("2d");
+      g.imageSmoothingQuality = "high";
+      g.drawImage(img, (64 - w * k) / 2, (64 - h * k) / 2, w * k, h * k);
+      try {
+        done(c.toDataURL("image/png"));
+      } catch (_) {
+        done("");
+      }
+    };
+    img.onerror = () => done("");
+    img.src = src;
+  });
+}
+
+async function suggestIcon(way) {
+  if (formIcon && formIcon !== iconAuto) return;
+  const icon = way.icon ? await shrink(way.icon) : "";
+  if (formIcon && formIcon !== iconAuto) return;
+  iconAuto = icon;
+  setIcon(icon, icon ? `From ${way.icon_from}. Choose another any time.` : "");
+}
+
+$("#icon-pick").addEventListener("click", () => $("#icon-file").click());
+$("#icon-file").addEventListener("change", () => {
+  const file = $("#icon-file").files[0];
+  $("#icon-file").value = "";
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const icon = await shrink(reader.result);
+    if (!icon) return showFormError("That file couldn't be read as a picture.");
+    iconAuto = "";
+    setIcon(icon, "");
+  };
+  reader.readAsDataURL(file);
+});
+$("#icon-clear").addEventListener("click", () => {
+  iconAuto = "";
+  setIcon("", "");
+});
+form.name.addEventListener("input", () => {
+  if (!formIcon) setIcon("", $("#icon-from").textContent);
+});
+
+$("#browse").addEventListener("click", () => {
+  $("#editor-error").hidden = true;
+  showDiscovery(() => invoke("pick_folder"));
+});
+
+form.dir.addEventListener("change", () => {
   if (!form.dir.value.trim()) return;
-  try {
-    applyGuess(await invoke("detect_folder", { dir: form.dir.value }));
-  } catch (_) {
-    // A typo'd folder gets reported on Start; no need to nag while typing.
-  }
+  showDiscovery(() => invoke("detect_folder", { dir: form.dir.value }));
 });
 
 function showFormError(msg) {
@@ -286,6 +533,7 @@ form.addEventListener("submit", async (ev) => {
     command: form.command.value,
     url: form.url.value,
     env,
+    icon: formIcon,
   };
   try {
     await invoke("save_app", { app });
@@ -307,8 +555,11 @@ Chrome.onLettersReady = () => {
   render();
 };
 refresh();
-const paintHeader = () => Chrome.paintSky($("#sky"));
-paintHeader();
+const paintHeader = () => Chrome.paintSky($("#sky"), $(".wordmark"));
+// The band plays in once the wordmark is there to measure; a resize just repaints it still.
+const intro = () => Chrome.playIntro($("#sky"), $(".wordmark"), $("#glint"));
+if ($(".wordmark").complete) intro();
+else $(".wordmark").addEventListener("load", intro, { once: true });
 let resizeFrame = 0;
 addEventListener("resize", () => {
   cancelAnimationFrame(resizeFrame);

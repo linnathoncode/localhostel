@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>localhotel</title>
+  <title>localhostel</title>
   <!-- Fetch the fonts the first screen uses while the page parses, not once layout asks for them. -->
   <link rel="preload" href="fonts/anybody-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
@@ -14,9 +14,10 @@
   <header>
     <canvas id="sky" aria-hidden="true"></canvas>
     <div class="brand">
-      <h1><img class="wordmark" src="wordmark.png" alt="localhotel" /></h1>
+      <h1><img class="wordmark" src="wordmark.png" alt="localhostel" /></h1>
       <p id="summary">Your local web apps</p>
     </div>
+    <canvas id="glint" aria-hidden="true"></canvas>
     <button id="add-btn" class="primary"><svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3.8v12.4M3.8 10h12.4"/></svg>Register app</button>
   </header>
 
@@ -48,6 +49,18 @@
           <button type="button" id="browse">Browse…</button>
         </div>
       </label>
+      <!-- After a folder is picked: what it looked for, then the ways it found to start the app. -->
+      <div id="discover" hidden>
+        <p id="discover-title"></p>
+        <ul id="discover-checks"></ul>
+        <div id="ways" role="radiogroup" aria-labelledby="discover-title"></div>
+        <p id="discover-note" class="muted small" hidden></p>
+      </div>
+      <!-- Whether the app's port is free, and free ones to pick from when it isn't set or is taken. -->
+      <div id="port-box" hidden>
+        <p id="port-msg"></p>
+        <div id="port-choices" role="radiogroup" aria-labelledby="port-msg"></div>
+      </div>
       <label><span>Name</span>
         <input name="name" placeholder="My app" required />
       </label>
@@ -57,6 +70,15 @@
       <label><span>URL <span class="muted small">(optional)</span></span>
         <input name="url" placeholder="http://localhost:5173" spellcheck="false" />
       </label>
+      <div class="icon-field"><span>Icon <span class="muted small">(optional)</span></span>
+        <div class="row">
+          <span id="icon-preview" class="app-icon big" aria-hidden="true"></span>
+          <button type="button" id="icon-pick">Choose image…</button>
+          <button type="button" id="icon-clear" class="ghost" hidden>Remove</button>
+          <small id="icon-from" class="muted small"></small>
+        </div>
+        <input type="file" id="icon-file" accept="image/png,image/jpeg,image/svg+xml,image/x-icon,image/webp,image/gif" hidden />
+      </div>
       <label><span>Environment variables <span class="muted small">(optional, one KEY=value per line)</span></span>
         <textarea name="env" rows="3" placeholder="PORT=3000" spellcheck="false"></textarea>
       </label>
