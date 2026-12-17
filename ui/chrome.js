@@ -1,5 +1,6 @@
-// Draws the two chrome pieces that can't be ready-made images: the header's curve of grain, which
-// depends on the window width, and each app's window, which shows its first letter lit or unlit.
+// Draws the chrome pieces that can't be ready-made images: the header's band of grain, which depends
+// on the window width and plays in once at launch, and each app's window, which shows its first
+// letter lit or unlit.
 // The chrome and the curve come from the undone brand renderer (undone/gradient/brand.js), in greys only.
 window.Chrome = (() => {
   const SCALE = 2; // canvas pixels per CSS pixel
@@ -116,7 +117,7 @@ window.Chrome = (() => {
 
   // A letter takes tens of milliseconds to light, so each one is kept between launches.
   // Bump the version when renderLetter changes.
-  const STORE = "localhotel.chrome-letters.v1";
+  const STORE = "localhostel.chrome-letters.v1";
   let stored = {};
   try {
     stored = JSON.parse(localStorage.getItem(STORE)) || {};
@@ -253,15 +254,37 @@ window.Chrome = (() => {
 
   // ---------- header ----------
 
-  // A band of graphite along a curve on porcelain, thin on the left and fanning out to the right. One
-  // grain covers one CSS pixel, so the texture looks the same at every window width.
-  function paintSky(canvas) {
+  // The band of graphite on porcelain is one shape: a thin straight line right under the wordmark,
+  // dense at the top like a shadow cast by the letters, which after the last letter sweeps up and
+  // widens into the curve that fans out to the right. One grain covers one CSS pixel, so the texture
+  // looks the same at every window width.
+
+  // darkness across the band
+  const BU = [-1.4, -0.75, -0.32, -0.1, 0, 0.14, 0.5, 1.5, 3.2];
+  const BA = [0, 0.17, 0.5, 0.84, 1, 0.94, 0.5, 0.19, 0];
+  const darkness = (u) => {
+    if (u <= BU[0]) return 0;
+    for (let i = 1; i < 9; i++) {
+      if (u <= BU[i]) return BA[i - 1] + ((BA[i] - BA[i - 1]) * (u - BU[i - 1])) / (BU[i] - BU[i - 1]);
+    }
+    return 0;
+  };
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const smooth = (v) => ((v = clamp(v)), v * v * (3 - 2 * v));
+
+  // Where the band goes, measured from the wordmark (its PNG has a margin: the letters fill
+  // rows 24..138 of 152, and end 22 pixels before its right edge).
+  function field(canvas, mark) {
     const w = (canvas.width = Math.round(canvas.clientWidth));
     const h = (canvas.height = Math.round(canvas.clientHeight));
-    if (!w || !h) return;
-    const x = canvas.getContext("2d");
-    const img = x.createImageData(w, h);
-    const d = img.data;
+    if (!w || !h) return null;
+    const box = canvas.getBoundingClientRect();
+    const m = mark && mark.getBoundingClientRect();
+    const mh = m && m.height ? m.height : 82;
+    const textEnd = m && m.width ? m.right - box.left - (22 / 152) * mh : w * 0.7;
+    const lineY = m && m.height ? m.top - box.top + (141.5 / 152) * mh : h * 0.67;
+    const lineHalf = (6.2 * mh) / 82;
+
     let seed = 7; // fixed, so the grain doesn't crawl while resizing
     // (seed * 16807) % 2147483647 in whole-number steps (Schrage's method): the same sequence,
     // several times faster than a floating-point remainder.
@@ -272,41 +295,192 @@ window.Chrome = (() => {
       return seed / 2147483647;
     };
     const noise = () => (random() + random() + random() - 1.5) * 1.15;
-    // darkness across the band, from below the curve to above it
-    const BU = [-1.4, -0.75, -0.32, -0.1, 0, 0.14, 0.5, 1.5, 3.2];
-    const BA = [0, 0.17, 0.5, 0.84, 1, 0.94, 0.5, 0.19, 0];
-    const darkness = (u) => {
-      if (u <= BU[0]) return 0;
-      for (let i = 1; i < 9; i++) {
-        if (u <= BU[i]) return BA[i - 1] + ((BA[i] - BA[i - 1]) * (u - BU[i - 1])) / (BU[i] - BU[i - 1]);
-      }
-      return 0;
-    };
-    const center = new Float64Array(w);
-    const half = new Float64Array(w);
+
+    const center = new Float32Array(w), mix = new Float32Array(w), fade = new Float32Array(w);
+    const half = new Float32Array(w);
     for (let i = 0; i < w; i++) {
+      // the curve: thin on the left, fanning out to the right
       const t = 1 - i / w;
       const top = 0.58 - 0.64 * Math.exp(-(t - 0.19) / 0.17);
       const bottom = 0.645 + 0.22 * Math.exp(-(t - 0.07) / 0.05) - 0.05 * Math.exp(-(((t - 0.36) / 0.24) ** 2));
-      center[i] = ((top + bottom) / 2 + 0.02) * h;
-      half[i] = Math.min(h * 0.5, Math.max(h * 0.01, ((bottom - top) / 2) * h));
+      const curveC = ((top + bottom) / 2 + 0.02) * h;
+      const curveH = Math.min(h * 0.5, Math.max(h * 0.01, ((bottom - top) / 2) * h));
+      // under the word it's the straight line; past it, the line blends into the curve
+      const k = smooth((i - textEnd + 15) / 170);
+      mix[i] = k;
+      center[i] = (lineY - 2 * (i / w)) * (1 - k) + curveC * k;
+      half[i] = lineHalf * (1 - k) + curveH * k;
+      fade[i] = smooth((i - 4) / 26);
     }
-    let k = 0;
-    for (let y = 0; y < h; y++) {
-      for (let i = 0; i < w; i++, k += 4) {
-        const v = Math.max(0, darkness(((center[i] - y) / half[i]) * 0.45 + noise() * 0.16) + noise() * 0.03);
-        d[k] = 252 - v * 196;
-        d[k + 1] = 251 - v * 193;
-        d[k + 2] = 249 - v * 184;
-        d[k + 3] = 255;
+    const n = w * h, line = new Float32Array(n), curve = new Float32Array(n);
+    const n1 = new Float32Array(n), n2 = new Float32Array(n);
+    for (let y = 0, k = 0; y < h; y++) {
+      for (let i = 0; i < w; i++, k++) {
+        const d = ((y - center[i]) / half[i]) * 0.45;
+        line[k] = d > 0 ? d * 1.5 : d; // the shadow trails off downward
+        curve[k] = -d;
+        n1[k] = noise() * 0.16;
+        n2[k] = noise() * 0.03;
       }
     }
-    x.putImageData(img, 0, 0);
+    // How dark one grain is. grow < 1 squeezes the band toward its middle line.
+    const dark = (k, i, grow) => {
+      const g = mix[i];
+      const d = g < 1 ? darkness(line[k] / grow + n1[k]) * (1 - g) : 0;
+      const c = g > 0 ? darkness(curve[k] / grow + n1[k]) * g : 0;
+      return Math.max(0, (d + c + n2[k]) * fade[i]);
+    };
+    return { w, h, x: canvas.getContext("2d"), dark, textEnd, burstY: center[Math.min(w - 1, Math.max(0, Math.round(textEnd)))], mark, box, mh };
+  }
+
+  function put(f, img, at) {
+    const d = img.data;
+    for (let k = 0, p = 0; k < f.w * f.h; k++, p += 4) {
+      const v = Math.min(1.15, at(k));
+      d[p] = 252 - v * 196;
+      d[p + 1] = 251 - v * 193;
+      d[p + 2] = 249 - v * 184;
+      d[p + 3] = 255;
+    }
+    f.x.putImageData(img, 0, 0);
+  }
+
+  function paintSky(canvas, mark) {
+    stopIntro();
+    const f = field(canvas, mark);
+    if (!f) return;
+    put(f, f.x.createImageData(f.w, f.h), (k) => f.dark(k, k % f.w, 1));
+  }
+
+  // ---------- intro ----------
+
+  // A light runs along the letters and casts the shadow as it goes: a thin dense streak under them.
+  // At the end of the word the band springs open into the curve, overshoots and settles, and a spray
+  // of grains flies off and fades.
+  const SWEEP = 1.15; // seconds for the light to cross the word
+  const LENGTH = 2.7;
+  let introFrame = 0;
+  let glintCanvas = null;
+
+  function stopIntro() {
+    cancelAnimationFrame(introFrame);
+    introFrame = 0;
+    if (glintCanvas) glintCanvas.getContext("2d").clearRect(0, 0, glintCanvas.width, glintCanvas.height);
+  }
+
+  function playIntro(canvas, mark, glint) {
+    stopIntro();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return paintSky(canvas, mark);
+    const f = field(canvas, mark);
+    if (!f) return;
+    const { w, h, textEnd, burstY } = f;
+    const arrive = new Float32Array(w);
+    for (let i = 0; i < w; i++) arrive[i] = SWEEP * Math.pow(clamp(Math.min(i, textEnd) / textEnd), 0.9);
+    const img = f.x.createImageData(w, h);
+    const sky = new Float32Array(w * h);
+
+    // the spray: a fixed set of grains thrown out from the end of the word
+    let s = 11;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const spray = [];
+    for (let i = 0; i < 1400; i++) {
+      const a = rnd() * Math.PI * 2, speed = (60 + rnd() * 520) * (rnd() < 0.15 ? 1.8 : 1);
+      spray.push([Math.cos(a) * speed, Math.sin(a) * speed * 0.55, 0.35 + rnd() * 0.7, 0.3 + rnd() * 0.6]);
+    }
+
+    glintCanvas = glint;
+    const lit = glint && mark ? letterMask(glint, mark, f) : null;
+
+    const start = performance.now();
+    const frame = (now) => {
+      const t = (now - start) / 1000;
+      if (t >= LENGTH) {
+        introFrame = 0;
+        if (glint) glint.getContext("2d").clearRect(0, 0, glint.width, glint.height);
+        put(f, img, (k) => f.dark(k, k % w, 1));
+        return;
+      }
+      const tb = t - SWEEP;
+      for (let y = 0, k = 0; y < h; y++) {
+        for (let i = 0; i < w; i++, k++) {
+          const a = t - arrive[i];
+          const lead = i <= textEnd ? clamp(a / 0.05) : 0;
+          let grow = 0.28, opened = 0;
+          if (tb > 0) {
+            const tw = tb - Math.hypot(i - textEnd, (y - burstY) * 2.5) / 1400;
+            if (tw > 0) {
+              grow = 0.28 + 0.72 * (1 - Math.exp(-tw * 7) * Math.cos(tw * 13));
+              opened = clamp(tw / 0.05);
+            }
+          }
+          const on = Math.max(lead, opened);
+          let v = on > 0 ? f.dark(k, i, Math.max(0.05, grow)) * on : 0;
+          // a dense pulse riding just behind the light
+          if (i <= textEnd && a > 0 && a < 0.35) v = Math.max(v, f.dark(k, i, 0.5) * (1 - a / 0.35) * 1.1);
+          sky[k] = v;
+        }
+      }
+      if (tb > 0) {
+        const reach = (1 - Math.exp(-tb * 4)) / 4 * 1.2;
+        for (const [vx, vy, life, shade] of spray) {
+          const q = tb / life;
+          if (q >= 1) continue;
+          const px = Math.round(textEnd + vx * reach), py = Math.round(burstY + vy * reach);
+          if (px < 0 || py < 0 || px >= w || py >= h) continue;
+          const k = py * w + px;
+          sky[k] = Math.max(sky[k], shade * (1 - q));
+        }
+      }
+      put(f, img, (k) => sky[k]);
+      if (lit) drawGlint(glint, lit, f, t);
+      introFrame = requestAnimationFrame(frame);
+    };
+    introFrame = requestAnimationFrame(frame);
+  }
+
+  // The solid part of the letters, at the glint canvas's resolution, so the light stays on the metal.
+  function letterMask(glint, mark, f) {
+    const dpr = devicePixelRatio || 1;
+    glint.width = Math.round(f.w * dpr);
+    glint.height = Math.round(f.h * dpr);
+    const r = mark.getBoundingClientRect();
+    if (!r.width || !mark.complete) return null;
+    const c = makeCanvas(glint.width, glint.height);
+    const x = c.getContext("2d");
+    x.drawImage(mark, (r.left - f.box.left) * dpr, (r.top - f.box.top) * dpr, r.width * dpr, r.height * dpr);
+    try {
+      const id = x.getImageData(0, 0, c.width, c.height);
+      for (let j = 3; j < id.data.length; j += 4) id.data[j] = id.data[j] > 250 ? 255 : 0;
+      x.putImageData(id, 0, 0);
+    } catch (_) {
+      return null;
+    }
+    return { c, dpr };
+  }
+
+  function drawGlint(glint, lit, f, t) {
+    const x = glint.getContext("2d");
+    x.clearRect(0, 0, glint.width, glint.height);
+    if (t <= 0 || t >= SWEEP + 0.3) return;
+    const { c, dpr } = lit;
+    const s = f.mh / 82;
+    const hx = f.textEnd * Math.pow(clamp(t / SWEEP), 1 / 0.9) * dpr;
+    x.globalCompositeOperation = "source-over";
+    x.drawImage(c, 0, 0);
+    x.globalCompositeOperation = "source-in";
+    const g = x.createLinearGradient(hx - 70 * s * dpr, 0, hx + 20 * s * dpr, 0);
+    g.addColorStop(0, "rgb(255 255 255 / 0)");
+    g.addColorStop(0.75, "rgb(255 255 255 / 0.38)");
+    g.addColorStop(1, "rgb(255 255 255 / 0)");
+    x.fillStyle = g;
+    x.fillRect(0, 0, glint.width, glint.height);
+    x.globalCompositeOperation = "source-over";
   }
 
   return {
     paintRoom,
     paintSky,
+    playIntro,
     set onLettersReady(fn) {
       onLettersReady = fn;
     },

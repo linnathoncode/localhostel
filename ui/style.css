@@ -1,5 +1,5 @@
 /*
- * localhotel. The portfolio design system (porcelain, paper grain, flat rows) in monochrome, with
+ * localhostel. The portfolio design system (porcelain, paper grain, flat rows) in monochrome, with
  * pixel chrome from the undone brand for the name, the main buttons and the windows of running apps.
  * wordmark.png and key.png were drawn with undone/gradient/brand.js; chrome.js draws the rest live.
  */
@@ -102,9 +102,13 @@ header {
   border-bottom: 1px solid var(--line);
 }
 #sky { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+/* The light that runs across the letters while the band plays in. */
+#glint { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
 .brand { position: relative; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; }
 /* The image has a 12px margin for the shadow and sparkles. */
 .wordmark { display: block; height: 82px; margin: 11px 0 0 -12px; image-rendering: auto; }
+/* The wordmark is about 8 times as wide as it is tall: shrink it in a narrow window so it never runs under Register app. */
+@media (max-width: 900px) { .wordmark { height: calc((100vw - 190px) / 8.13); } }
 #summary { margin: 0; font: 600 12.5px/1.3 var(--font-display); font-stretch: 125%; color: var(--ink-2); }
 #add-btn { position: relative; }
 
@@ -275,6 +279,51 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+/* What the folder was checked for, then the ways it found to start the app. */
+#discover { margin: -4px 0 16px; }
+#discover-title { margin: 0 0 8px; font: 650 13.5px/1.3 var(--font-display); font-stretch: 125%; }
+#discover-checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 3px 14px; }
+#discover-checks li { display: flex; align-items: center; gap: 7px; color: var(--ink-3); font-size: 12px; }
+#discover-checks li::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--ink-2); animation: spin 700ms linear infinite; }
+#discover-checks li.yes { color: var(--ink); }
+#discover-checks li.yes::before { content: "✓"; width: auto; height: auto; border: 0; animation: none; font-size: 11px; }
+#discover-checks li.no::before { content: "–"; width: auto; height: auto; border: 0; animation: none; }
+.ways { display: grid; gap: 6px; }
+form label.way { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; align-items: center; margin: 0; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); cursor: pointer; font-weight: 400; transition: background-color 120ms var(--ease), border-color 120ms var(--ease); }
+form label.way:hover { background: var(--hover); }
+form label.way:has(input:checked) { background: var(--sub); border-color: var(--accent); }
+.way input { grid-row: span 2; margin: 0; accent-color: var(--accent); }
+.way code { font: 400 12px/1.4 var(--font-num); color: var(--ink); overflow-wrap: anywhere; }
+.way small { font-size: 11.5px; color: var(--ink-2); }
+#discover-note { margin-top: 8px; }
+.ways .group { margin: 6px 0 0; font: 650 12.5px/1.3 var(--font-display); font-stretch: 125%; }
+.ways .group:first-child { margin-top: 0; }
+.ways .group small { font: 400 11px/1.3 var(--font-num); color: var(--ink-3); }
+
+/* Port: free, or a few free ones to pick from. */
+#port-box { margin: -4px 0 16px; }
+#port-msg { margin: 0 0 7px; font-size: 12.5px; color: var(--ink-2); }
+#port-box.warn #port-msg { color: var(--signal); }
+#port-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+#port-choices:empty { display: none; }
+form label.port { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 11px 4px 8px; border: 1px solid var(--line-strong); border-radius: 999px; font: 400 12px/1.4 var(--font-num); cursor: pointer; }
+form label.port:hover { background: var(--hover); }
+form label.port:has(input:checked) { background: var(--sub); border-color: var(--accent); }
+.port input { margin: 0; accent-color: var(--accent); }
+
+/* The app's own icon: on its window in the list, and as a preview in the form. */
+.icon-field { display: grid; gap: 6px; margin-bottom: 14px; font-weight: 500; }
+.icon-field .row { align-items: center; }
+.icon-field small { font-weight: 400; }
+.tile { position: relative; display: block; width: 44px; height: 44px; }
+.app-icon { position: absolute; right: -5px; bottom: -5px; width: 22px; height: 22px; padding: 2px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgb(0 0 0 / 18%); object-fit: contain; }
+.app-icon.big { position: static; display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); padding: 4px; border-radius: var(--radius); flex: none; }
+.app-icon.big img { width: 100%; height: 100%; object-fit: contain; }
+.app-icon.letter { color: #24272d; font: 800 15px/1 var(--font-display); }
+.meta a.url { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
+.meta a.url:hover { color: var(--ink); text-decoration-color: currentColor; }
+@keyframes spin { to { transform: rotate(1turn); } }
 
 /* ---------- Checkbox ---------- */
 
