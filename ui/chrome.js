@@ -354,10 +354,11 @@ window.Chrome = (() => {
 
   // ---------- intro ----------
 
-  // A light runs along the letters and casts the shadow as it goes: a thin dense streak under them.
-  // At the end of the word the band springs open into the curve, overshoots and settles, and a spray
-  // of grains flies off and fades.
-  const SWEEP = 1.15; // seconds for the light to cross the word
+  // A slide runs along the word and kicks up dust behind the letters, which falls back in its wake
+  // and lies down as the shadow: a thin dense line under them. At the end of the word the band springs
+  // open into the curve, overshoots and settles, and a spray of grains flies off and fades.
+  const SWEEP = 1.15; // seconds for the slide to cross the word
+  const SETTLED = SWEEP + 0.3; // all the kicked-up dust is down by then
   const LENGTH = 2.7;
   let introFrame = 0;
   let glintCanvas = null;
@@ -366,6 +367,93 @@ window.Chrome = (() => {
     cancelAnimationFrame(introFrame);
     introFrame = 0;
     if (glintCanvas) glintCanvas.getContext("2d").clearRect(0, 0, glintCanvas.width, glintCanvas.height);
+  }
+
+  // The dust of the slide. Each grain is let go around the front, is dragged along, thrown up and falls
+  // behind. The grains that make up the line land exactly on their own pixels; the loose ones thin out
+  // to nothing on the way down.
+  function makeWake(f, arrive) {
+    const { w, h, textEnd, burstY } = f, end = Math.min(w - 1, Math.floor(textEnd)), n = w * h;
+    const scale = f.mh / 82; // a small wordmark gets a lower cloud
+    let s = 229651;
+    const rnd = () => { // xorshift, quick enough for the few hundred thousand draws
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+      return (s >>> 0) / 4294967296;
+    };
+    const bell = () => (rnd() + rnd() + rnd() - 1.5) / 0.5; // -3..3, mostly near 0
+
+    // the line the slide leaves behind, until the band opens
+    const line = new Float32Array(n);
+    for (let k = 0; k < n; k++) if (k % w <= textEnd) line[k] = f.dark(k, k % w, 0.28);
+
+    // one row per grain: home x and y, size, ink (how dark a loose grain is, or, below 0, how much of
+    // its pixel a grain of the line fills), start, life, jitter, drag, rise, spread, roll, phase of the
+    // roll, and the points where x and y round to the next pixel
+    const COLS = 14, rows = [];
+    const add = (x, y, size, ink) => {
+      const big = size > 1;
+      const jitter = bell() * 17 * scale;
+      // carried less far near the end of the word, so the dust gets there on time
+      const drag = (10 + rnd() * 85) * scale * (big ? 0.8 : 1) * (0.3 + 0.7 * smooth((end - x) / 170));
+      // let go when the front passes the place it is dragged from
+      const from = Math.min(end, Math.max(0, Math.round(x - drag + jitter)));
+      const start = arrive[from] - 0.05 - rnd() * rnd() * 0.06;
+      const life = Math.max(0.05, Math.min((0.45 + rnd() * 0.6) * (big ? 0.8 : 1), SETTLED - rnd() * 0.22 - start));
+      const rise = 130 * scale * rnd() * (0.4 + 0.6 * rnd()) * (big ? 0.75 : 1);
+      rows.push(x, y, size, ink, start, life, jitter * 0.25, drag, rise, bell() * 4 * scale,
+        2.5 * scale * (0.3 + 0.7 * rnd()), rnd() * 1.6, 0.02 + rnd() * 0.96, 0.02 + rnd() * 0.96);
+    };
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x <= end; x++) {
+        const v = line[y * w + x];
+        if (v < 0.08) continue; // the paper's own tooth, which fades in with the front
+        // a dark pixel is a few paler grains, so the dust is soft in the air and fills in by steps
+        const parts = Math.min(6, Math.ceil(v / 0.36));
+        for (let i = 0; i < parts; i++) add(x, y, 1, -1 / parts);
+      }
+    }
+    for (let i = Math.round(end * 24); i > 0; i--) {
+      const size = rnd() < 0.32 ? (rnd() < 0.25 ? 3 : 2) : 1;
+      const x = Math.floor(rnd() * (end + 14));
+      add(x, Math.round(burstY + 1 + bell() * 2.2), size, 0.62 * smooth((x - 8) / 60) * (0.35 + 0.65 * rnd()) * (size > 1 ? 0.85 : 1));
+    }
+    const g = Float32Array.from(rows);
+
+    // Fills landed (how much of the line is down at each pixel, 0..1) and air (the dust still up).
+    return (t, landed, air) => {
+      air.fill(0);
+      for (let x = 0; x < w; x++) {
+        const tooth = x > textEnd ? 1 : smooth((t - arrive[x] + 0.12) / 0.34);
+        for (let k = x; k < n; k += w) landed[k] = line[k] < 0.08 ? tooth : 0;
+      }
+      for (let r = 0; r < g.length; r += COLS) {
+        const p = (t - g[r + 4]) / g[r + 5];
+        if (p <= 0) continue;
+        const x = g[r], y = g[r + 1], ink = g[r + 3], home = y * w + x;
+        if (p >= 1) {
+          if (ink < 0) landed[home] -= ink;
+          continue;
+        }
+        const q = 1 - p, turn = t * 9 - x / 17 + g[r + 11], roll = g[r + 10] * q;
+        const dx = g[r + 6] * q - g[r + 7] * q * q + roll * Math.cos(turn);
+        // up fast, down slowly
+        const dy = g[r + 9] * q * q - g[r + 8] * Math.sqrt(p) * q * (0.4 + 0.6 * q) + roll * (Math.sin(turn) - 0.6) * 0.8;
+        const px = x + Math.floor(dx + g[r + 12]), py = y + Math.floor(dy + g[r + 13]);
+        if (px < 0 || px >= w || py < 0 || py >= h) continue;
+        const at = py * w + px, shown = Math.min(1, p * 5);
+        if (ink < 0) {
+          air[at] -= line[home] * ink * shown;
+          continue;
+        }
+        const v = ink * shown * q * (0.6 + 0.4 * q), size = g[r + 2];
+        for (let b = 0; b < size; b++) {
+          for (let a = 0; a < size; a++) {
+            if (size === 3 && a !== 1 && b !== 1 && (r / COLS) & 3) continue; // most big flecks lose their corners
+            if (px + a < w) air[at + b * w + a] += v;
+          }
+        }
+      }
+    };
   }
 
   function playIntro(canvas, mark, glint) {
@@ -378,6 +466,7 @@ window.Chrome = (() => {
     for (let i = 0; i < w; i++) arrive[i] = SWEEP * Math.pow(clamp(Math.min(i, textEnd) / textEnd), 0.9);
     const img = f.x.createImageData(w, h);
     const sky = new Float32Array(w * h);
+    const wake = makeWake(f, arrive), landed = new Float32Array(w * h), air = new Float32Array(w * h);
 
     // the spray: a fixed set of grains thrown out from the end of the word
     let s = 11;
@@ -401,22 +490,22 @@ window.Chrome = (() => {
         return;
       }
       const tb = t - SWEEP;
+      const dusty = t < SETTLED;
+      if (dusty) wake(t, landed, air);
       for (let y = 0, k = 0; y < h; y++) {
         for (let i = 0; i < w; i++, k++) {
-          const a = t - arrive[i];
-          const lead = i <= textEnd ? clamp(a / 0.05) : 0;
-          let grow = 0.28, opened = 0;
+          let grow = 0.28, opened = 0, over = 0;
           if (tb > 0) {
             const tw = tb - Math.hypot(i - textEnd, (y - burstY) * 2.5) / 1400;
             if (tw > 0) {
               grow = 0.28 + 0.72 * (1 - Math.exp(-tw * 7) * Math.cos(tw * 13));
               opened = clamp(tw / 0.05);
+              over = smooth(tw / 0.16); // the opening band takes over from the dust
             }
           }
-          const on = Math.max(lead, opened);
+          const on = i <= textEnd ? 1 : opened;
           let v = on > 0 ? f.dark(k, i, Math.max(0.05, grow)) * on : 0;
-          // a dense pulse riding just behind the light
-          if (i <= textEnd && a > 0 && a < 0.35) v = Math.max(v, f.dark(k, i, 0.5) * (1 - a / 0.35) * 1.1);
+          if (dusty) v = v * Math.max(over, Math.min(1, landed[k])) + air[k] * (1 - over);
           sky[k] = v;
         }
       }
@@ -458,20 +547,20 @@ window.Chrome = (() => {
     return { c, dpr };
   }
 
+  // A wide, faint sheen that drifts along with the dust and fades out at the end of the word.
   function drawGlint(glint, lit, f, t) {
     const x = glint.getContext("2d");
     x.clearRect(0, 0, glint.width, glint.height);
-    if (t <= 0 || t >= SWEEP + 0.3) return;
+    const strength = 0.17 * smooth(t / 0.25) * (1 - smooth((t - SWEEP + 0.1) / 0.4));
+    if (strength <= 0) return;
     const { c, dpr } = lit;
-    const s = f.mh / 82;
-    const hx = f.textEnd * Math.pow(clamp(t / SWEEP), 1 / 0.9) * dpr;
+    const s = (f.mh / 82) * dpr;
+    const hx = f.textEnd * Math.pow(t / SWEEP, 1 / 0.9) * dpr - 40 * s;
     x.globalCompositeOperation = "source-over";
     x.drawImage(c, 0, 0);
     x.globalCompositeOperation = "source-in";
-    const g = x.createLinearGradient(hx - 70 * s * dpr, 0, hx + 20 * s * dpr, 0);
-    g.addColorStop(0, "rgb(255 255 255 / 0)");
-    g.addColorStop(0.75, "rgb(255 255 255 / 0.38)");
-    g.addColorStop(1, "rgb(255 255 255 / 0)");
+    const g = x.createLinearGradient(hx - 190 * s, 0, hx + 190 * s, 0);
+    for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, `rgb(255 255 255 / ${strength * Math.sin((Math.PI * i) / 10) ** 2})`);
     x.fillStyle = g;
     x.fillRect(0, 0, glint.width, glint.height);
     x.globalCompositeOperation = "source-over";
