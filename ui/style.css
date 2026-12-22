@@ -50,7 +50,13 @@
   --mono-size: 10.9px;
   --radius: 9px;
   --radius-panel: 11px;
-  --gutter: 24px;
+  /* Spacing: 4 inside a pair, 8 between siblings, 12 inside controls, 16 between groups, 24 at the edges. */
+  --s4: 4px;
+  --s8: 8px;
+  --s12: 12px;
+  --s16: 16px;
+  --s24: 24px;
+  --gutter: var(--s24);
   --control-height: 34px;
 
   --ease: linear(0, 0.48 12.5%, 0.73 25%, 0.86 37.5%, 0.93 50%, 0.963 62.5%, 0.981 75%, 0.99 87.5%, 1);
@@ -80,45 +86,46 @@ body {
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 h1 { margin: 0; line-height: 0; }
-h2 { margin: 0 0 16px; font: 650 17px/1.3 var(--font-display); font-stretch: 125%; letter-spacing: -0.01em; }
+h2 { margin: 0; font: 650 17px/1.3 var(--font-display); font-stretch: 125%; letter-spacing: -0.01em; }
 .muted { color: var(--ink-2); margin: 0; }
 .small { font-size: 12px; }
 .spacer { flex: 1; }
-.error { color: var(--neg); margin: 0 0 12px; }
+.error { color: var(--neg); margin: 0; }
 
 .ui-icon { display: block; flex: none; width: 16px; height: 16px; }
 
 /* ---------- Header ---------- */
 
 header {
+  --mark: 82px; /* the wordmark's height; the header is as tall as it needs */
   position: relative;
   flex: none;
-  height: 132px;
+  height: calc(var(--mark) + 50px);
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 20px 16px var(--gutter);
+  gap: var(--s12);
+  padding: 0 var(--gutter) var(--s16);
   border-bottom: 1px solid var(--line);
 }
 #sky { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 /* The light that runs across the letters while the band plays in. */
 #glint { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
 .brand { position: relative; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; }
-/* The image has a 12px margin for the shadow and sparkles. */
-.wordmark { display: block; height: 82px; margin: 11px 0 0 -12px; image-rendering: auto; }
+/* The image has a margin for the shadow and sparkles, 12px at full size: pull the letters back to the gutter. */
+.wordmark { display: block; height: var(--mark); margin: 11px 0 0 calc(var(--mark) * -12 / 82); image-rendering: auto; }
 /* The wordmark is about 8 times as wide as it is tall: shrink it in a narrow window so it never runs under Register app. */
-@media (max-width: 900px) { .wordmark { height: calc((100vw - 190px) / 8.13); } }
+@media (max-width: 900px) { header { --mark: min(82px, (100vw - 190px) / 8.13); } }
 #summary { margin: 0; font: 600 12.5px/1.3 var(--font-display); font-stretch: 125%; color: var(--ink-2); }
 #add-btn { position: relative; }
 
 /* A short window needs the room for the list. */
 @media (max-height: 540px) {
-  header { height: 88px; padding-bottom: 9px; }
-  .wordmark { height: 47px; margin: 5px 0 0 -7px; }
+  header { --mark: 47px; height: 88px; padding-bottom: var(--s8); }
+  .wordmark { margin-top: 5px; }
 }
 
-main { flex: 1; overflow: auto; }
+main { flex: 1; overflow: hidden auto; }
 
 /* ---------- Buttons ---------- */
 
@@ -127,8 +134,8 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
+  gap: var(--s4);
+  padding: 0 var(--s12);
   white-space: nowrap;
   font: inherit;
   font-weight: 500;
@@ -141,6 +148,8 @@ button {
     box-shadow 120ms var(--ease), transform 120ms var(--ease);
 }
 button .ui-icon { color: var(--ink-2); }
+/* A glyph has about 4px of air on each side: without this, icon and label sit right of centre. */
+button:not(.icon) > .ui-icon { margin-left: calc(var(--s4) * -1); }
 button:hover:not(:disabled) {
   background: var(--hover);
   border-color: color-mix(in srgb, var(--ink-3) 35%, var(--line-strong));
@@ -157,7 +166,7 @@ button.primary:active:not(:disabled) { background: var(--cta-press); border-colo
 @media (forced-colors: none) {
   button.primary, button.primary:is(:hover, :active):not(:disabled) {
     height: 36px;
-    padding: 0 12px;
+    padding: 0 var(--s12);
     border: 4px solid transparent;
     border-image: url("key.png") 24 fill / 12px / 0 stretch;
     background: none;
@@ -172,7 +181,7 @@ button.ghost { background: transparent; border-color: transparent; color: var(--
 button.ghost:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--ink); }
 
 button.icon { width: 30px; height: 30px; padding: 0; background: transparent; }
-button.icon .ui-icon { width: 17px; height: 17px; }
+button.icon .ui-icon { width: 18px; height: 18px; }
 button.icon:hover:not(:disabled) { background: var(--hover); }
 button.icon:hover:not(:disabled) .ui-icon { color: var(--ink); }
 button.icon:active:not(:disabled) { transform: scale(0.94); }
@@ -185,8 +194,9 @@ button.danger:hover:not(:disabled) .ui-icon { color: var(--neg); }
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
-  padding: 11px 20px 11px var(--gutter);
+  gap: var(--s16);
+  /* 100vw - 100% is the scrollbar: taking it off the right side keeps the buttons under Register app. */
+  padding: var(--s12) calc(var(--gutter) - (100vw - 100%)) var(--s12) var(--gutter);
   border-bottom: 1px solid var(--line);
   transition: background-color 120ms var(--ease);
 }
@@ -194,8 +204,8 @@ button.danger:hover:not(:disabled) .ui-icon { color: var(--neg); }
 
 .room { display: block; width: 44px; height: 44px; }
 
-.info { min-width: 0; display: grid; gap: 3px; }
-.name { display: flex; flex-wrap: wrap; gap: 0 9px; align-items: baseline; font: 650 14.5px/1.3 var(--font-display); font-stretch: 125%; letter-spacing: -0.01em; }
+.info { min-width: 0; display: grid; gap: var(--s4); }
+.name { display: flex; flex-wrap: wrap; gap: 0 var(--s8); align-items: baseline; font: 650 14.5px/1.3 var(--font-display); font-stretch: 125%; letter-spacing: -0.01em; }
 .state { font: 400 12px/1.3 var(--font-ui); letter-spacing: 0; color: var(--ink-2); }
 .state.ready { color: var(--pos); }
 .state.starting, .state.warn { color: var(--signal); }
@@ -204,7 +214,7 @@ button.danger:hover:not(:disabled) .ui-icon { color: var(--neg); }
 .state.starting::after {
   content: ".+*+.";
   display: inline-block;
-  margin-left: 7px;
+  margin-left: var(--s8);
   font-family: var(--font-num);
   font-size: 10px;
   background: linear-gradient(90deg, transparent 30%, var(--signal) 50%, transparent 70%) 0 0 / 300% 100%,
@@ -219,52 +229,60 @@ button.danger:hover:not(:disabled) .ui-icon { color: var(--neg); }
 .meta code { font: inherit; color: var(--ink); }
 .meta.dir { color: var(--ink-3); }
 
-.buttons { display: flex; align-items: center; gap: 6px; }
-.buttons .main-btn { min-width: 76px; margin-right: 4px; }
+.buttons { display: flex; align-items: center; gap: var(--s4); }
+/* Start and Stop are the same width, so the column has one left edge. */
+.buttons .main-btn { min-width: 80px; margin-right: var(--s8); }
 
-.empty { display: grid; gap: 6px; justify-items: center; padding: 72px var(--gutter) 40px; text-align: center; }
+/* A little above the middle. */
+.empty { min-height: 100%; display: grid; gap: var(--s8); align-content: center; justify-items: center; padding: var(--s24) var(--gutter) 12vh; text-align: center; }
 .empty p { margin: 0; }
 .empty p:first-of-type { font: 650 15px/1.3 var(--font-display); font-stretch: 125%; }
-.empty button { margin-top: 10px; }
+.empty button { margin-top: var(--s8); }
 
 /* ---------- Logs ---------- */
 
 #log-panel { height: 38vh; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--sub); }
-.log-head { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px var(--gutter); border-bottom: 1px solid var(--line); }
-.log-head strong { font: 600 12.5px/1.3 var(--font-display); font-stretch: 125%; }
-.log-head label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
-.log-head button { height: 30px; }
+.log-head { display: flex; align-items: center; gap: var(--s12); padding: var(--s4) var(--s12) var(--s4) var(--gutter); border-bottom: 1px solid var(--line); }
+.log-head strong { min-width: 0; padding-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12.5px/1.3 var(--font-display); font-stretch: 125%; }
+.log-head label { flex: none; display: inline-flex; align-items: center; gap: var(--s8); cursor: pointer; }
+.log-head button { flex: none; height: 30px; }
 #log-body {
   flex: 1;
   margin: 0;
-  padding: 12px var(--gutter);
+  padding: var(--s12) var(--gutter);
   overflow: auto;
   font: 400 var(--mono-size)/1.6 var(--font-num);
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--ink);
 }
+#log-body:focus-visible { outline-offset: -2px; }
 
 /* ---------- Register / edit ---------- */
 
 dialog {
-  width: min(560px, 92vw);
-  padding: 20px;
+  --w: min(560px, 92vw);
+  width: var(--w);
+  padding: 0;
+  overflow: hidden; /* the form scrolls, so its scrollbar stays inside the round corners */
   background: var(--bg);
   color: var(--ink);
   border: 1px solid var(--line-strong);
   border-radius: 15px;
   box-shadow: 0 5px 14px rgb(0 0 0 / 16%);
 }
-dialog[open] { animation: rise 160ms var(--ease); }
+dialog[open] { display: flex; animation: rise 160ms var(--ease); }
 dialog::backdrop { background: rgb(19 21 24 / 45%); }
 
-form label { display: grid; gap: 6px; margin-bottom: 14px; font-weight: 500; }
+/* One gap between everything in the form. The column has a fixed width, so a scrollbar takes its room
+   from the right padding and the fields don't move. */
+form { flex: 1; overflow: hidden auto; display: grid; grid-template-columns: calc(var(--w) - 2px - 2 * var(--s24)); gap: var(--s16); padding: var(--s24) 0 var(--s24) var(--s24); }
+form label { display: grid; gap: var(--s4); font-weight: 500; }
 form label .muted { font-weight: 400; }
 input:not([type="checkbox"], [type="radio"]), textarea {
   width: 100%;
-  min-height: var(--control-height);
-  padding: 8px 11px;
+  height: var(--control-height);
+  padding: var(--s8) var(--s12);
   font: 400 var(--mono-size)/1.5 var(--font-num);
   color: var(--ink);
   background: var(--bg);
@@ -273,24 +291,23 @@ input:not([type="checkbox"], [type="radio"]), textarea {
   transition: border-color 120ms var(--ease);
 }
 input[name="name"] { font: inherit; font-weight: 400; }
-textarea { display: block; resize: vertical; }
+textarea { display: block; height: auto; min-height: var(--control-height); resize: vertical; }
 input:not([type="checkbox"], [type="radio"]):focus, textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
 input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
-.row { display: flex; gap: 8px; }
+.row { display: flex; gap: var(--s8); }
 .row input { flex: 1; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.actions { display: flex; justify-content: flex-end; gap: var(--s8); margin-top: var(--s8); }
 
 /* What the folder was checked for, then the ways it found to start the app. */
-#discover { margin: -4px 0 16px; }
-#discover-title { margin: 0 0 8px; font: 650 13.5px/1.3 var(--font-display); font-stretch: 125%; }
-#discover-checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 3px 14px; }
-#discover-checks li { display: flex; align-items: center; gap: 7px; color: var(--ink-3); font-size: 12px; }
-#discover-checks li::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--ink-2); animation: spin 700ms linear infinite; }
+#discover-title { margin: 0 0 var(--s8); font: 650 13.5px/1.3 var(--font-display); font-stretch: 125%; }
+#discover-checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s4) var(--s16); }
+#discover-checks li { display: flex; align-items: center; gap: var(--s8); color: var(--ink-3); font-size: 12px; }
+#discover-checks li::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--ink-2); animation: spin 700ms linear infinite; }
 #discover-checks li.yes { color: var(--ink); }
-#discover-checks li.yes::before { content: "✓"; width: auto; height: auto; border: 0; animation: none; font-size: 11px; }
-#discover-checks li.no::before { content: "–"; width: auto; height: auto; border: 0; animation: none; }
-.ways { display: grid; gap: 6px; }
-form label.way { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; align-items: center; margin: 0; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); cursor: pointer; font-weight: 400; transition: background-color 120ms var(--ease), border-color 120ms var(--ease); }
+#discover-checks li.yes::before { content: "✓"; height: auto; border: 0; text-align: center; animation: none; font-size: 11px; }
+#discover-checks li.no::before { content: "–"; height: auto; border: 0; text-align: center; animation: none; }
+.ways { display: grid; gap: var(--s8); }
+form label.way { display: grid; grid-template-columns: auto 1fr; gap: 1px var(--s12); align-items: center; padding: var(--s8) var(--s12); border: 1px solid var(--line-strong); border-radius: var(--radius); cursor: pointer; font-weight: 400; transition: background-color 120ms var(--ease), border-color 120ms var(--ease); }
 form label.way:hover { background: var(--hover); }
 form label.way:has(input:checked) { background: var(--sub); border-color: var(--accent); }
 form label.way:active { background: var(--hover); box-shadow: var(--press-inset); }
@@ -299,19 +316,18 @@ form label.way:has(input:focus-visible) { outline: 2px solid var(--accent); outl
 .way input:focus-visible { outline: none; }
 .way code { font: 400 12px/1.4 var(--font-num); color: var(--ink); overflow-wrap: anywhere; }
 .way small { font-size: 11.5px; color: var(--ink-2); }
-#discover-note { margin-top: 8px; }
-.ways .group { margin: 6px 0 0; font: 650 12.5px/1.3 var(--font-display); font-stretch: 125%; }
-.ways .group:first-child { margin-top: 0; }
+#discover-note { margin-top: var(--s8); }
+.ways .group { margin: var(--s8) 0 0; font: 650 12.5px/1.3 var(--font-display); font-stretch: 125%; }
+.ways .group:first-child { margin-top: var(--s4); }
 .ways .group small { font: 400 11px/1.3 var(--font-num); color: var(--ink-3); }
 
 /* Port: free, or a few free ones to pick from. */
-#port-box { margin: -4px 0 16px; }
-#port-msg { margin: 0 0 7px; font-size: 12.5px; color: var(--ink-2); }
+#port-msg { margin: 0; font-size: 12.5px; color: var(--ink-2); }
 #port-box.warn #port-msg { color: var(--signal); }
-#port-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+#port-choices { display: flex; flex-wrap: wrap; gap: var(--s8); margin-top: var(--s8); }
 #port-choices:empty { display: none; }
 /* The pill is the control: its radio lies invisibly over it, so keys and screen readers still work. */
-form label.port { position: relative; display: inline-flex; margin: 0; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 999px; font: 400 12px/1.4 var(--font-num); color: var(--ink-2); cursor: pointer; transition: background-color 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease), box-shadow 120ms var(--ease), transform 120ms var(--ease); }
+form label.port { position: relative; display: inline-flex; align-items: center; height: 28px; padding: 0 var(--s12); border: 1px solid var(--line-strong); border-radius: 999px; font: 400 12px/1.4 var(--font-num); color: var(--ink-2); cursor: pointer; transition: background-color 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease), box-shadow 120ms var(--ease), transform 120ms var(--ease); }
 form label.port:hover { background: var(--hover); color: var(--ink); }
 form label.port:has(input:checked) { background: var(--sel); border-color: var(--accent); color: var(--ink); }
 form label.port:active { box-shadow: var(--press-inset); transform: scale(0.96); }
@@ -319,14 +335,16 @@ form label.port:has(input:focus-visible) { outline: 2px solid var(--accent); out
 .port input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 
 /* The app's own icon: on its window in the list, and as a preview in the form. */
-.icon-field { display: grid; gap: 6px; margin-bottom: 14px; font-weight: 500; }
+.icon-field { display: grid; gap: var(--s4); font-weight: 500; }
 .icon-field .row { align-items: center; }
-.icon-field small { font-weight: 400; }
+.icon-field small { margin-top: var(--s4); font-weight: 400; overflow-wrap: anywhere; }
+.icon-field small:empty { display: none; }
 .tile { position: relative; display: block; width: 44px; height: 44px; }
-.app-icon { position: absolute; right: -5px; bottom: -5px; width: 22px; height: 22px; padding: 2px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgb(0 0 0 / 18%); object-fit: contain; }
-.app-icon.big { position: static; display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); padding: 4px; border-radius: var(--radius); flex: none; }
+.app-icon { position: absolute; right: -4px; bottom: -4px; width: 22px; height: 22px; padding: 2px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgb(0 0 0 / 18%); object-fit: contain; }
+.app-icon.big { position: static; display: inline-grid; place-items: center; width: calc(var(--control-height) - 2px); height: calc(var(--control-height) - 2px); margin: 1px; /* room for its ring */ padding: var(--s4); border-radius: calc(var(--radius) - 1px); flex: none; }
 .app-icon.big img { width: 100%; height: 100%; object-fit: contain; }
-.app-icon.letter { color: #24272d; font: 800 15px/1 var(--font-display); }
+/* Anybody sits high in its line: 3px here and 2px in .log-head put its capitals on the centre. */
+.app-icon.letter { padding: 7px var(--s4) var(--s4); color: #24272d; font: 800 15px/1 var(--font-display); }
 .meta a.url { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
 .meta a.url:hover { color: var(--ink); text-decoration-color: currentColor; }
 @keyframes spin { to { transform: rotate(1turn); } }
@@ -375,11 +393,12 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
 
 #toast {
   position: fixed;
-  bottom: 18px;
+  bottom: var(--s16);
   left: 50%;
   transform: translateX(-50%);
-  max-width: 80vw;
-  padding: 10px 14px;
+  width: max-content;
+  max-width: min(560px, 80vw);
+  padding: var(--s8) var(--s12);
   background: var(--ink);
   color: var(--bg);
   border-radius: var(--radius);
