@@ -22,8 +22,13 @@ output with one click.
   used as is when it's free. When it isn't set, or it's taken by another program or another
   of your apps, you pick from a few free ports and the command or `PORT` is set to match.
   Start checks the port again.
-- **Icon:** each app can have its own picture, picked in the form. If the project has a favicon
-  or logo, it's suggested. Without one, the app's window shows its first letter.
+- **Icon:** each app shows its project's own icon, found by itself: first the one its page or web
+  manifest declares, then the usual favicon and icon files, then a short search for a favicon or a
+  square logo. An app in a subfolder also gets its parent project looked at. This happens when you
+  register an app, when you change its folder, and in the background after localhostel opens for
+  apps without an icon. You can pick another picture in the form, which is never replaced, or
+  remove it, and it stays removed until you press **Find icon**. Without one, the app's window
+  shows its first letter.
 - **Start / Stop:** runs the command in that folder, with any environment variables you set.
   Stop ends the whole process tree (npm → node → vite), so nothing is left holding the port.
 - **Status:** each app is a window with its first letter: pale = stopped, dim = starting, lit = running and answering on its URL.
@@ -90,6 +95,8 @@ ui/              the window: index.html, style.css, app.js, chrome.js (draws the
 src-tauri/src/
   main.rs        commands the window calls (list, save, start, stop, logs, open)
   runner.rs      starting/stopping processes, log capture, port checks
-  store.rs       apps.json and the folder auto-detect
+  discover.rs    finding the ways to start what's in a folder
+  icons.rs       finding a project's own icon
+  store.rs       apps.json
 .github/workflows/build.yml   builds and tests on Windows
 ```

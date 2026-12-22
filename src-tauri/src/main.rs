@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod discover;
+mod icons;
 mod runner;
 mod store;
 
@@ -143,6 +144,7 @@ async fn save_app(state: State<'_, AppState>, app: AppEntry) -> Res<AppEntry> {
         app.id = store::new_id();
         apps.push(app.clone());
     } else if let Some(slot) = apps.iter_mut().find(|a| a.id == app.id) {
+        store::settle_icon(&mut app, slot);
         *slot = app.clone();
     } else {
         apps.push(app.clone());
@@ -316,6 +318,29 @@ async fn detect_folder(dir: String) -> Res<discover::Discovery> {
     Ok(discover::discover(path))
 }
 
+/// Look for a project's own icon. It comes back as it is on disk: the window makes it small, then
+/// hands it to `set_found_icon`.
+#[tauri::command]
+async fn find_icon(dir: String, command: String) -> Res<icons::Icon> {
+    Ok(icons::find(Path::new(dir.trim()), &command))
+}
+
+/// Keep an icon found in the background. Changes nothing when the app has one by now, the user
+/// removed it, or the app's folder is no longer the one that was looked in.
+#[tauri::command]
+async fn set_found_icon(
+    state: State<'_, AppState>,
+    id: String,
+    dir: String,
+    icon: String,
+) -> Res<()> {
+    let mut apps = state.apps.lock().unwrap();
+    if store::set_found_icon(&mut apps, &id, &dir, &icon) {
+        store::save(&state.registry_path, &apps)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn registry_location(state: State<'_, AppState>) -> Res<String> {
     Ok(state.registry_path.to_string_lossy().to_string())
@@ -360,6 +385,8 @@ fn main() {
             open_folder,
             pick_folder,
             detect_folder,
+            find_icon,
+            set_found_icon,
             check_port,
             registry_location,
         ])

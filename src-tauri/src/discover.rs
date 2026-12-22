@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::icons;
+
 /// One way to start an app.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Way {
@@ -41,7 +43,7 @@ pub struct Way {
     pub rel: String,
     /// The app's name: package.json "name", else the folder's name.
     pub name: String,
-    /// An icon file found in the app's folder, as a data: URL, and its path in the folder.
+    /// The project's own icon as a data: URL, and the file it came from (see icons.rs).
     pub icon: String,
     pub icon_from: String,
 }
@@ -74,7 +76,7 @@ const MAX_PER_FOLDER: usize = 3;
 
 /// Folders that never hold an app's own start command: dependencies, build output, caches,
 /// virtualenvs, and asset or test folders inside an app.
-const SKIP: [&str; 30] = [
+pub const SKIP: [&str; 30] = [
     "node_modules",
     "dist",
     "build",
@@ -172,7 +174,6 @@ pub fn discover(root: &Path) -> Discovery {
                     break;
                 }
                 found_here += 1;
-                let (icon, icon_from) = find_icon(&dir);
                 ways.push(Way {
                     command: f.command,
                     url: f.port.map(local).unwrap_or_default(),
@@ -195,8 +196,7 @@ pub fn discover(root: &Path) -> Discovery {
                             folder_name(&dir)
                         }
                     }),
-                    icon,
-                    icon_from,
+                    ..Default::default()
                 });
             }
         }
@@ -217,6 +217,10 @@ pub fn discover(root: &Path) -> Discovery {
     }
     ways.dedup_by(|a, b| a.command == b.command && a.dir == b.dir);
     ways.truncate(MAX_WAYS);
+    for w in &mut ways {
+        let found = icons::find(Path::new(&w.dir), &w.command);
+        (w.icon, w.icon_from) = (found.icon, found.icon_from);
+    }
 
     Discovery {
         name,
@@ -342,7 +346,7 @@ const DETECTORS: [fn(&Folder) -> Vec<Found>; 13] = [
     static_site,
 ];
 
-fn read(path: &Path) -> Option<String> {
+pub fn read(path: &Path) -> Option<String> {
     // Config and entry files are small; don't read anything big by accident.
     if fs::metadata(path).ok()?.len() > 512 * 1024 {
         return None;
@@ -1072,87 +1076,6 @@ fn static_site(f: &Folder) -> Vec<Found> {
     vec![found.default_port(8080, "the command")]
 }
 
-// ---------- icons ----------
-
-/// Where apps usually keep their icon, best first.
-const ICON_FILES: &[&str] = &[
-    "public/favicon.svg",
-    "public/favicon.png",
-    "public/icon.svg",
-    "public/icon.png",
-    "public/logo.svg",
-    "public/apple-touch-icon.png",
-    "public/logo192.png",
-    "public/favicon.ico",
-    "app/icon.svg",
-    "app/icon.png",
-    "src/app/icon.svg",
-    "src/app/icon.png",
-    "app/favicon.ico",
-    "src/app/favicon.ico",
-    "static/favicon.svg",
-    "static/favicon.png",
-    "static/favicon.ico",
-    "src/favicon.svg",
-    "src/favicon.ico",
-    "src/assets/logo.svg",
-    "assets/icon.png",
-    "assets/favicon.png",
-    "favicon.svg",
-    "favicon.png",
-    "favicon.ico",
-    "icon.svg",
-    "icon.png",
-    "logo.svg",
-    "logo.png",
-    "src-tauri/icons/128x128.png",
-];
-
-/// The first icon file in the folder, as a data: URL, and its path there. Big files are skipped.
-fn find_icon(dir: &Path) -> (String, String) {
-    for &rel in ICON_FILES {
-        let path = dir.join(rel);
-        let Ok(meta) = fs::metadata(&path) else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() == 0 || meta.len() > 300 * 1024 {
-            continue;
-        }
-        let Ok(bytes) = fs::read(&path) else { continue };
-        let mime = match rel.rsplit('.').next() {
-            Some("svg") => "image/svg+xml",
-            Some("ico") => "image/x-icon",
-            _ => "image/png",
-        };
-        return (
-            format!("data:{mime};base64,{}", base64(&bytes)),
-            rel.to_string(),
-        );
-    }
-    (String::new(), String::new())
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b = [
-            chunk[0],
-            *chunk.get(1).unwrap_or(&0),
-            *chunk.get(2).unwrap_or(&0),
-        ];
-        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1379,12 +1302,5 @@ mod tests {
         assert!(d.ways.is_empty());
         assert!(d.checks.len() >= 10 && d.checks.iter().all(|c| !c.found));
         fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn encodes_base64() {
-        assert_eq!(base64(b"Man"), "TWFu");
-        assert_eq!(base64(b"Ma"), "TWE=");
-        assert_eq!(base64(b"M"), "TQ==");
     }
 }

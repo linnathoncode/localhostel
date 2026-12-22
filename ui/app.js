@@ -79,6 +79,7 @@ async function refresh() {
   }
   await fontsReady;
   render();
+  lookForIcons();
 }
 
 function render() {
@@ -238,10 +239,12 @@ function openEditor(a) {
   form.env.value = a ? envToText(a.env) : "";
   $("#editor-error").hidden = true;
   hideDiscovery();
-  setIcon(a ? a.icon || "" : "", "");
-  iconAuto = "";
+  iconRun++;
+  iconChoice = a ? a.icon_choice || (a.icon ? "picked" : "") : "";
+  setIcon(a ? a.icon : "", "");
   dialog.showModal();
   form.dir.focus();
+  if (a && !a.icon && iconChoice !== "removed") findIcon();
 }
 
 // ---------- discovery ----------
@@ -373,6 +376,7 @@ async function showDiscovery(lookup) {
     note.hidden = false;
     fill("command", "");
     fill("url", "");
+    if (iconIsOpen()) findIcon();
     form.command.focus();
     return;
   }
@@ -435,7 +439,11 @@ form.url.addEventListener("change", async () => {
 // ---------- icon ----------
 
 let formIcon = "";
-let iconAuto = ""; // the icon discovery suggested; one picked by hand isn't replaced
+// "found" in the project, "picked" or "removed" by hand, or "" when there's none yet. Saved with the
+// app: only a found icon may be replaced by another, and a removed one isn't looked for again.
+let iconChoice = "";
+let iconRun = 0;
+const iconIsOpen = () => iconChoice === "" || iconChoice === "found";
 
 function setIcon(src, from) {
   formIcon = src || "";
@@ -443,11 +451,13 @@ function setIcon(src, from) {
   box.replaceChildren(formIcon ? el("img", { src: formIcon, alt: "" }) : (form.name.value.trim()[0] || "?").toUpperCase());
   box.classList.toggle("letter", !formIcon);
   $("#icon-clear").hidden = !formIcon;
+  $("#icon-find").hidden = !!formIcon;
   $("#icon-from").textContent = from || "";
 }
 
-// Any picture becomes a 64px PNG, so the registry stays small.
-function shrink(src) {
+// Any picture becomes a 64px PNG, so the registry stays small. A found one also has to show up on
+// the white badge: a blank picture, or a white one made for dark pages, comes back empty.
+function shrink(src, mustShow) {
   return new Promise((done) => {
     const img = new Image();
     img.onload = () => {
@@ -459,7 +469,7 @@ function shrink(src) {
       g.imageSmoothingQuality = "high";
       g.drawImage(img, (64 - w * k) / 2, (64 - h * k) / 2, w * k, h * k);
       try {
-        done(c.toDataURL("image/png"));
+        done(mustShow && !showsOnWhite(g) ? "" : c.toDataURL("image/png"));
       } catch (_) {
         done("");
       }
@@ -469,13 +479,75 @@ function shrink(src) {
   });
 }
 
-async function suggestIcon(way) {
-  if (formIcon && formIcon !== iconAuto) return;
-  const icon = way.icon ? await shrink(way.icon) : "";
-  if (formIcon && formIcon !== iconAuto) return;
-  iconAuto = icon;
-  setIcon(icon, icon ? `From ${way.icon_from}. Choose another any time.` : "");
+function showsOnWhite(g) {
+  const px = g.getImageData(0, 0, 64, 64).data;
+  let seen = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const darkest = 255 - Math.min(px[i], px[i + 1], px[i + 2]);
+    if ((darkest * px[i + 3]) / 255 > 30) seen++;
+  }
+  return seen > 40;
 }
+
+// Put what was found in the form, unless a picture was picked or removed by hand meanwhile.
+async function suggestIcon(found) {
+  if (!iconIsOpen()) return;
+  const run = ++iconRun;
+  const icon = found.icon ? await shrink(found.icon, true) : "";
+  if (run !== iconRun) return;
+  iconChoice = icon ? "found" : "";
+  setIcon(icon, icon ? `From ${found.icon_from}. Choose another any time.` : "No icon found in this project.");
+}
+
+async function findIcon() {
+  const dir = form.dir.value.trim();
+  if (!dir) {
+    $("#icon-from").textContent = "Pick the app's folder first.";
+    return;
+  }
+  const run = ++iconRun;
+  $("#icon-from").textContent = "Looking for an icon…";
+  let found = {};
+  try {
+    found = await invoke("find_icon", { dir, command: form.command.value });
+  } catch (_) {}
+  if (run === iconRun) suggestIcon(found);
+}
+
+// Apps without an icon get their project's own, in the background: once per app and folder each
+// time localhostel runs, and only after the window has settled.
+const iconLooks = new Map();
+let canLookForIcons = false;
+let lookingForIcons = false;
+setTimeout(() => {
+  canLookForIcons = true;
+  lookForIcons();
+}, 1500);
+
+async function lookForIcons() {
+  if (!canLookForIcons || lookingForIcons) return;
+  const due = apps.filter((a) => !a.icon && a.icon_choice !== "removed" && iconLooks.get(a.id) !== a.dir);
+  if (!due.length) return;
+  lookingForIcons = true;
+  let changed = false;
+  for (const a of due) {
+    iconLooks.set(a.id, a.dir);
+    try {
+      const found = await invoke("find_icon", { dir: a.dir, command: a.command });
+      const icon = found.icon ? await shrink(found.icon, true) : "";
+      if (!icon) continue;
+      await invoke("set_found_icon", { id: a.id, dir: a.dir, icon });
+      changed = true;
+    } catch (_) {} // the app keeps its letter
+  }
+  lookingForIcons = false;
+  if (changed) refresh();
+}
+
+$("#icon-find").addEventListener("click", () => {
+  if (iconChoice === "removed") iconChoice = "";
+  findIcon();
+});
 
 $("#icon-pick").addEventListener("click", () => $("#icon-file").click());
 $("#icon-file").addEventListener("change", () => {
@@ -486,13 +558,15 @@ $("#icon-file").addEventListener("change", () => {
   reader.onload = async () => {
     const icon = await shrink(reader.result);
     if (!icon) return showFormError("That file couldn't be read as a picture.");
-    iconAuto = "";
+    iconRun++;
+    iconChoice = "picked";
     setIcon(icon, "");
   };
   reader.readAsDataURL(file);
 });
 $("#icon-clear").addEventListener("click", () => {
-  iconAuto = "";
+  iconRun++;
+  iconChoice = "removed";
   setIcon("", "");
 });
 form.name.addEventListener("input", () => {
@@ -534,6 +608,7 @@ form.addEventListener("submit", async (ev) => {
     url: form.url.value,
     env,
     icon: formIcon,
+    icon_choice: iconChoice,
   };
   try {
     await invoke("save_app", { app });
