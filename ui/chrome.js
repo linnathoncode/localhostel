@@ -356,9 +356,11 @@ window.Chrome = (() => {
 
   // A slide runs along the word and kicks up dust behind the letters, which falls back in its wake
   // and lies down as the shadow: a thin dense line under them. At the end of the word the band springs
-  // open into the curve, overshoots and settles, and a spray of grains flies off and fades.
+  // open into the curve, overshoots and settles, and a spray of grains flies off and fades. Meanwhile
+  // fine bright dust comes down on the letters, and their highlights swell where it lands.
   const SWEEP = 1.15; // seconds for the slide to cross the word
   const SETTLED = SWEEP + 0.3; // all the kicked-up dust is down by then
+  const SHONE = SETTLED + 0.45; // and the bright dust, while the spray is still fading
   const LENGTH = 2.7;
   let introFrame = 0;
   let glintCanvas = null;
@@ -369,17 +371,21 @@ window.Chrome = (() => {
     if (glintCanvas) glintCanvas.getContext("2d").clearRect(0, 0, glintCanvas.width, glintCanvas.height);
   }
 
+  // xorshift: always the same sequence for a seed, and quick enough for a few hundred thousand draws
+  function randomFrom(s) {
+    return () => {
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+      return (s >>> 0) / 4294967296;
+    };
+  }
+
   // The dust of the slide. Each grain is let go around the front, is dragged along, thrown up and falls
   // behind. The grains that make up the line land exactly on their own pixels; the loose ones thin out
   // to nothing on the way down.
   function makeWake(f, arrive) {
     const { w, h, textEnd, burstY } = f, end = Math.min(w - 1, Math.floor(textEnd)), n = w * h;
     const scale = f.mh / 82; // a small wordmark gets a lower cloud
-    let s = 229651;
-    const rnd = () => { // xorshift, quick enough for the few hundred thousand draws
-      s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
-      return (s >>> 0) / 4294967296;
-    };
+    const rnd = randomFrom(229651);
     const bell = () => (rnd() + rnd() + rnd() - 1.5) / 0.5; // -3..3, mostly near 0
 
     // the line the slide leaves behind, until the band opens
@@ -479,6 +485,7 @@ window.Chrome = (() => {
 
     glintCanvas = glint;
     const lit = glint && mark ? letterMask(glint, mark, f) : null;
+    const shine = lit && makeShine(glint, mark, f, lit, arrive);
 
     const start = performance.now();
     const frame = (now) => {
@@ -522,6 +529,7 @@ window.Chrome = (() => {
       }
       put(f, img, (k) => sky[k]);
       if (lit) drawGlint(glint, lit, f, t);
+      if (lit && t < SHONE) shine(t);
       introFrame = requestAnimationFrame(frame);
     };
     introFrame = requestAnimationFrame(frame);
@@ -564,6 +572,122 @@ window.Chrome = (() => {
     x.fillStyle = g;
     x.fillRect(0, 0, glint.width, glint.height);
     x.globalCompositeOperation = "source-over";
+  }
+
+  // Where bright dust can land: dark metal two to four pixels from a highlight. The glint canvas can only
+  // lighten, and white on white metal doesn't show. One place is x, y, how much dark metal is around it,
+  // and the direction of the highlight.
+  function shinyParts(mark, f) {
+    const r = mark.getBoundingClientRect();
+    const w = Math.round(r.width), h = Math.round(r.height), n = w * h;
+    const x = makeCanvas(w, h).getContext("2d");
+    x.imageSmoothingQuality = "high";
+    x.drawImage(mark, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    const raw = new Float32Array(n), light = new Float32Array(n).fill(-1); // -1: not solid metal
+    for (let k = 0, p = 0; k < n; k++, p += 4) raw[k] = d[p + 3] > 250 ? d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11 : -1;
+    // averaged over 3x3, so the dither in the metal doesn't count as a highlight
+    for (let j = 1; j < h - 1; j++) {
+      for (let i = 1; i < w - 1; i++) {
+        let sum = 0, solid = true;
+        for (let b = -1; b < 2; b++) {
+          for (let a = -1; a < 2; a++) {
+            const v = raw[(j + b) * w + i + a];
+            if (v < 0) solid = false;
+            sum += v;
+          }
+        }
+        if (solid) light[j * w + i] = sum / 9;
+      }
+    }
+    const left = Math.round(r.left - f.box.left), top = Math.round(r.top - f.box.top);
+    const sides = [[1, 0], [0, 1], [-1, 0], [0, -1]], places = [];
+    for (let j = 9; j < h - 9; j++) {
+      for (let i = 9; i < w - 9; i++) {
+        const at = (a, b) => light[(j + b) * w + i + a], v = at(0, 0);
+        if (v < 0 || v > 85) continue;
+        const to = sides.find(([a, b]) => at(a * 2, b * 2) > 170 || at(a * 3, b * 3) > 185 || at(a * 4, b * 4) > 200);
+        if (!to) continue;
+        let dark = 0;
+        for (const [a, b] of sides) {
+          for (let s = 1; s < 9; s++) {
+            const q = at(a * s, b * s);
+            if (q >= 0 && q < 100) dark++;
+          }
+        }
+        places.push([i + left, j + top, dark, ...to]);
+      }
+    }
+    return places;
+  }
+
+  // Bright dust that drifts over the dark metal onto the highlights once the slide has passed; where a
+  // grain lands, the shine swells a little and sinks back.
+  function makeShine(glint, mark, f, { c, dpr }, arrive) {
+    const x = glint.getContext("2d"), scale = f.mh / 82, rnd = randomFrom(166299);
+
+    // a soft round glow in whole pixels, like the grain around it
+    const R = Math.round(11 * scale), glow = makeCanvas(R * 2 + 1, R * 2 + 1), gx = glow.getContext("2d");
+    for (let j = -R; j <= R; j++) {
+      for (let i = -R; i <= R; i++) {
+        gx.fillStyle = `rgb(240 243 255 / ${smooth(1 - Math.hypot(i, j) / (R + 0.5)) ** 1.3})`;
+        gx.fillRect(i + R, j + R, 1, 1);
+      }
+    }
+
+    // one grain per slice of the word, not too close to another, with some dark metal around it
+    const places = shinyParts(mark, f), count = Math.round(70 * scale), taken = [];
+    let from = Infinity, to = -Infinity;
+    for (const [px] of places) { from = Math.min(from, px); to = Math.max(to, px); }
+    for (let i = 0; i < count; i++) {
+      const x0 = from + ((to - from) * i) / count, x1 = from + ((to - from) * (i + 1)) / count;
+      const free = places.filter((p) => p[0] >= x0 && p[0] <= x1 && taken.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) >= 7 * scale));
+      if (!free.length) continue;
+      const pick = () => free[Math.floor(rnd() * free.length)];
+      let best = pick();
+      for (let j = 0; j < 3; j++) {
+        const p = pick();
+        if (p[2] > best[2]) best = p;
+      }
+      taken.push(best);
+    }
+    const grains = taken.map(([px, py, , a, b]) => {
+      const passed = arrive[px] + 0.14;
+      let fall = 0.3 + rnd() * 0.25, fade = 0.35 + rnd() * 0.2;
+      const quick = Math.min(1, (SHONE - passed) / (fall + fade)); // the last letters have less time
+      fall *= quick;
+      fade *= quick;
+      return {
+        px: px + a * 2, py: py + b * 2, fall, fade,
+        start: passed - 0.1 + rnd() * Math.min(0.6, Math.max(0, SHONE - fall - fade - passed)),
+        dx: (-a * (5 + rnd() * 9) - 3 - rnd() * 4) * scale,
+        dy: (-b * (5 + rnd() * 9) - 2 - rnd() * 6) * scale,
+        ink: 0.8 + rnd() * 0.2, swell: 0.45 + rnd() * 0.35,
+      };
+    });
+
+    return (t) => {
+      x.imageSmoothingEnabled = false;
+      x.fillStyle = "#fff";
+      for (const s of grains) {
+        const a = t - s.start;
+        if (a <= 0 || a >= s.fall + s.fade) continue;
+        if (a < s.fall) {
+          const p = a / s.fall, q = (1 - p) ** 1.6;
+          x.globalAlpha = s.ink * Math.min(1, p * 4);
+          x.fillRect(Math.round(Math.round(s.px + s.dx * q) * dpr), Math.round(Math.round(s.py + s.dy * q) * dpr), Math.ceil(dpr), Math.ceil(dpr));
+        } else {
+          const p = (a - s.fall) / s.fade;
+          x.globalAlpha = s.swell * Math.min(1, p * 6) * (1 - smooth(p));
+          x.drawImage(glow, (s.px - R) * dpr, (s.py - R) * dpr, glow.width * dpr, glow.height * dpr);
+        }
+      }
+      x.globalAlpha = 1;
+      // only on the metal, so the shadow under the word stays dark
+      x.globalCompositeOperation = "destination-in";
+      x.drawImage(c, 0, 0);
+      x.globalCompositeOperation = "source-over";
+    };
   }
 
   return {
