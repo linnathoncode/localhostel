@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct AppEntry {
     #[serde(default)]
     pub id: String,
@@ -74,12 +74,106 @@ struct RegistryFile {
     apps: Vec<AppEntry>,
 }
 
+/// The folder name Tauri gives the app, from `identifier` in tauri.conf.json.
+const IDENTIFIER: &str = "com.linnathoncode.localhostel";
+
+/// Another folder for apps.json, for tests: everything that touches the list, the open app and
+/// the command line alike, then uses that folder and leaves the real list alone.
+pub fn data_dir_override() -> Option<PathBuf> {
+    let dir = std::env::var_os("LOCALHOSTEL_DATA_DIR").filter(|d| !d.is_empty())?;
+    std::path::absolute(dir).ok()
+}
+
+pub fn registry_path() -> Result<PathBuf, String> {
+    let dir = match data_dir_override() {
+        Some(dir) => dir,
+        None => dirs::config_dir()
+            .ok_or("Windows didn't say where the AppData folder is")?
+            .join(IDENTIFIER),
+    };
+    Ok(dir.join("apps.json"))
+}
+
 pub fn load(path: &Path) -> Vec<AppEntry> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<RegistryFile>(&s).ok())
-        .map(|r| r.apps)
-        .unwrap_or_default()
+    read(path).ok().flatten().unwrap_or_default()
+}
+
+/// The saved list: None when there's no file yet, an error when there is one that can't be read.
+pub fn read(path: &Path) -> Result<Option<Vec<AppEntry>>, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Can't read {}: {e}", path.display())),
+    };
+    // Some editors put a byte order mark in front.
+    serde_json::from_str::<RegistryFile>(text.trim_start_matches('\u{feff}'))
+        .map(|r| Some(r.apps))
+        .map_err(|e| format!("{} isn't valid: {e}", path.display()))
+}
+
+/// Held while the list is read, changed and written, so two writers take turns. Released when
+/// dropped, or by the system if the process dies.
+pub struct Lock(#[allow(dead_code)] Option<fs::File>);
+
+pub fn lock(path: &Path) -> Result<Lock, String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("lock"))
+        .map_err(|e| format!("Can't write next to {}: {e}", path.display()))?;
+    let started = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Lock(Some(file))),
+            Err(fs::TryLockError::WouldBlock) if started.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err("Another program has been changing the list for too long".into())
+            }
+            // A drive that can't lock files.
+            Err(fs::TryLockError::Error(_)) => return Ok(Lock(None)),
+        }
+    }
+}
+
+/// Read the list, change it and save it, as the holder of the lock. `known` is used when the file
+/// is missing or broken; without it, a broken file is left as it is.
+pub fn change<T>(
+    _lock: &Lock,
+    path: &Path,
+    known: Option<&[AppEntry]>,
+    edit: impl FnOnce(&mut Vec<AppEntry>) -> Result<T, String>,
+) -> Result<(Vec<AppEntry>, T), String> {
+    let on_disk = match (read(path), known) {
+        (Err(e), None) => return Err(e),
+        (found, _) => found.ok().flatten(),
+    };
+    let mut apps = match &on_disk {
+        Some(apps) => apps.clone(),
+        None => known.unwrap_or_default().to_vec(),
+    };
+    let out = edit(&mut apps)?;
+    if on_disk.as_ref() != Some(&apps) {
+        save(path, &apps)?;
+    }
+    Ok((apps, out))
+}
+
+/// Put a new app at the end of the list, or an edited one back in its place.
+pub fn upsert(apps: &mut Vec<AppEntry>, mut app: AppEntry) -> AppEntry {
+    if app.id.is_empty() {
+        app.id = new_id();
+    }
+    match apps.iter_mut().find(|a| a.id == app.id) {
+        Some(slot) => *slot = app.clone(),
+        None => apps.push(app.clone()),
+    }
+    app
 }
 
 pub fn save(path: &Path, apps: &[AppEntry]) -> Result<(), String> {
@@ -120,9 +214,89 @@ pub fn migrate(path: &Path, old: &Path) {
     let _ = fs::copy(old, path);
 }
 
+/// `migrate` from where the old name kept its list, which is only ever next to the real folder.
+pub fn migrate_old_name(path: &Path) {
+    if data_dir_override().is_some() {
+        return;
+    }
+    if let Some(root) = path.parent().and_then(Path::parent) {
+        let old = root.join("com.linnathoncode.localhotel").join("apps.json");
+        migrate(path, &old);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(id: &str) -> AppEntry {
+        AppEntry {
+            id: id.into(),
+            name: id.into(),
+            dir: "/tmp".into(),
+            command: "echo hi".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_folder_name_is_the_one_tauri_uses() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], IDENTIFIER);
+    }
+
+    #[test]
+    fn a_change_keeps_what_others_wrote() {
+        let dir = std::env::temp_dir().join(format!("lh-test-{}", new_id()));
+        let path = dir.join("apps.json");
+        save(&path, &[entry("a"), entry("b")]).unwrap();
+        // Our copy is behind the file: it has never seen "b".
+        let held = lock(&path).unwrap();
+        let known = [entry("a")];
+        let (now, _) = change(&held, &path, Some(&known), |apps| {
+            Ok(upsert(apps, entry("c")))
+        })
+        .unwrap();
+        drop(held);
+        let ids: Vec<_> = now.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        assert_eq!(load(&path), now);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_broken_file_is_not_overwritten_from_outside() {
+        let dir = std::env::temp_dir().join(format!("lh-test-{}", new_id()));
+        let path = dir.join("apps.json");
+        let held = lock(&path).unwrap();
+        fs::write(&path, "{ oops").unwrap();
+        assert!(change(&held, &path, None, |apps| Ok(upsert(apps, entry("a")))).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ oops");
+        // With a byte order mark it's still fine.
+        fs::write(&path, "\u{feff}{\"apps\":[]}").unwrap();
+        assert_eq!(read(&path), Ok(Some(vec![])));
+        drop(held);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn many_writers_lose_nothing() {
+        let dir = std::env::temp_dir().join(format!("lh-test-{}", new_id()));
+        let path = dir.join("apps.json");
+        std::thread::scope(|s| {
+            for i in 0..12 {
+                let path = &path;
+                s.spawn(move || {
+                    let held = lock(path).unwrap();
+                    let app = entry(&i.to_string());
+                    change(&held, path, None, |apps| Ok(upsert(apps, app))).unwrap();
+                });
+            }
+        });
+        assert_eq!(load(&path).len(), 12);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn migrates_the_old_registry_once() {

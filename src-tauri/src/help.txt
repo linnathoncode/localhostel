@@ -1,0 +1,75 @@
+localhostel keeps a list of the web projects on this computer, so the user can start and stop
+each one with a click. This command line adds a project to that list. It never starts, stops or
+removes anything: starting is up to the user, in the localhostel window.
+
+Commands
+  localhostel.exe add <folder> [options]   register the project in that folder
+  localhostel.exe list [--json]            show what is registered
+  localhostel.exe --help                   this text
+
+Usual steps
+  1. localhostel.exe add "C:\code\my site"
+     It reads the folder and three levels below it (nothing is run) and works out the start
+     command, port and name.
+  2. If it finds several ways to start it, it registers nothing, exits with 3 and numbers them.
+     Run the same command again with --pick and the number you want.
+  3. localhostel.exe list
+     Check that the app is there.
+
+Options for add
+  --pick N           which of the ways found, by its number
+  --command "..."    the start command, run in <folder> through cmd. Use this when nothing is
+                     found or the command found is wrong.
+  --port N           the port it answers on. If localhostel found the start command, the command
+                     (or the PORT variable) is changed to match. With your own --command it isn't,
+                     so put the port in the command too.
+  --url URL          instead of --port, for a full address like http://localhost:3000/admin
+  --name "..."       the name shown. Without it: "name" in package.json, or the folder's name.
+  --env KEY=value    an environment variable for the start command. Repeat it for more.
+  --icon FILE        a png, jpg, svg, ico, webp or gif of at most 300 KB. Without it,
+                     localhostel's window shows the project's own favicon or logo, if it has one.
+  --json             print one JSON object, for add and list, errors included
+
+Examples
+  localhostel.exe add .
+  localhostel.exe add "C:\code\my site" --pick 2 --port 4000
+  localhostel.exe add C:\code\api --command "python app.py" --port 8000 --env DEBUG=1
+  localhostel.exe list --json
+
+Adding the same thing twice
+  The same folder with the same command stays one app. Running add again changes nothing, except
+  what you give as an option: add ... --name "New name" renames the app that's there.
+
+Exit codes
+  0  done: added, changed, or already there
+  1  something went wrong on this computer, for example the list couldn't be saved
+  2  the command was typed wrong
+  3  several ways to start it were found: run it again with --pick
+  4  no way to start it was found: run it again with --command
+  5  the port is taken: run it again with --port
+  6  the folder isn't there
+  7  localhostel's list can't be reached from here: the message says what to ask the user
+  With 2 to 7 nothing was registered. Every message, errors too, is printed to standard output.
+
+JSON
+  add   {"ok":true,"result":"added","app":{"id","name","dir","command","url","env_names",
+        "has_icon"},"changes":[],"notes":[],"window_open":true}
+        "result" is "added", "changed" or "unchanged".
+  list  {"ok":true,"apps":[...],"window_open":true}
+  error {"ok":false,"exit_code":3,"error":"several_ways","message":"...","next":"...",
+        "choices":[{"args":["--pick","1"],"command":"npm run dev",...}]}
+        To take a choice, run the same command again with its "args" added.
+  Letters outside ASCII are written as \u escapes, so no shell can garble them. Plain output is
+  UTF-8, which Windows PowerShell can show wrong when it captures it. Prefer --json there.
+
+Shells
+  PowerShell:  & "C:\path to\localhostel.exe" add "C:\code\my site"
+  Leave out a backslash at the end of a quoted folder: "C:\my site\" confuses Windows.
+  Git Bash rewrites values that start with / (as in --env BASE=/app). Put MSYS_NO_PATHCONV=1 in
+  front of the command to stop that, and write the folder as C:/code/site.
+
+If localhostel is open, the app shows up in its window at once. If it's closed, the app is there
+the next time it opens. One limit: a shell inside a packaged Windows app, such as the Claude
+desktop app, may only see a private copy of localhostel's list. localhostel notices, registers
+nothing and exits with 7. With localhostel open, it works from there too, so ask the user to open
+it and run the same command again.

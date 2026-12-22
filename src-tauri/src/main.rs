@@ -1,10 +1,13 @@
-// No console window behind the app on Windows release builds.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// A console program on purpose: PowerShell and cmd don't wait for a "windows" one, so its command
+// line (cli.rs) couldn't answer them. app.manifest and win.rs keep the console window away.
 
+mod cli;
 mod discover;
+mod handoff;
 mod icons;
 mod runner;
 mod store;
+mod win;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -34,6 +37,16 @@ struct AppState {
 impl AppState {
     fn recheck_ports(&self) {
         let _ = self.recheck.lock().unwrap().send(());
+    }
+
+    /// Change the list and save it. Starts from what's in the file, so nothing another writer
+    /// added is lost.
+    fn change<T>(&self, edit: impl FnOnce(&mut Vec<AppEntry>) -> Res<T>) -> Res<T> {
+        let mut apps = self.apps.lock().unwrap();
+        let lock = store::lock(&self.registry_path)?;
+        let (now, out) = store::change(&lock, &self.registry_path, Some(&apps), edit)?;
+        *apps = now;
+        Ok(out)
     }
 }
 
@@ -139,18 +152,12 @@ async fn list_apps(state: State<'_, AppState>) -> Res<Vec<AppStatus>> {
 #[tauri::command]
 async fn save_app(state: State<'_, AppState>, app: AppEntry) -> Res<AppEntry> {
     let mut app = clean(app)?;
-    let mut apps = state.apps.lock().unwrap();
-    if app.id.is_empty() {
-        app.id = store::new_id();
-        apps.push(app.clone());
-    } else if let Some(slot) = apps.iter_mut().find(|a| a.id == app.id) {
-        store::settle_icon(&mut app, slot);
-        *slot = app.clone();
-    } else {
-        apps.push(app.clone());
-    }
-    store::save(&state.registry_path, &apps)?;
-    drop(apps);
+    let app = state.change(move |apps| {
+        if let Some(old) = apps.iter().find(|a| a.id == app.id) {
+            store::settle_icon(&mut app, old);
+        }
+        Ok(store::upsert(apps, app))
+    })?;
     state.recheck_ports();
     Ok(app)
 }
@@ -159,21 +166,17 @@ async fn save_app(state: State<'_, AppState>, app: AppEntry) -> Res<AppEntry> {
 async fn remove_app(state: State<'_, AppState>, id: String) -> Res<()> {
     state.runner.stop(&id)?;
     state.runner.clear_logs(&id);
-    let mut apps = state.apps.lock().unwrap();
-    apps.retain(|a| a.id != id);
-    store::save(&state.registry_path, &apps)?;
-    drop(apps);
+    state.change(|apps| {
+        apps.retain(|a| a.id != id);
+        Ok(())
+    })?;
     state.recheck_ports();
     Ok(())
 }
 
 /// The ports that the other registered apps use, with their names.
-fn ports_of_others(state: &AppState, except: &str) -> Vec<(u16, String, String)> {
-    state
-        .apps
-        .lock()
-        .unwrap()
-        .iter()
+fn ports_of_others(apps: &[AppEntry], except: &str) -> Vec<(u16, String, String)> {
+    apps.iter()
         .filter(|a| a.id != except)
         .filter_map(|a| Some((runner::local_port(&a.url)?, a.name.clone(), a.id.clone())))
         .collect()
@@ -192,8 +195,8 @@ struct PortCheck {
     suggestions: Vec<u16>,
 }
 
-fn check(state: &AppState, port: u16, near: u16, except: &str) -> PortCheck {
-    let others = ports_of_others(state, except);
+fn check(apps: &[AppEntry], port: u16, near: u16, except: &str) -> PortCheck {
+    let others = ports_of_others(apps, except);
     let app = others
         .iter()
         .find(|(p, ..)| *p == port)
@@ -219,7 +222,8 @@ async fn check_port(
     near: u16,
     id: String,
 ) -> Res<PortCheck> {
-    Ok(check(&state, port, near, &id))
+    let apps = state.apps.lock().unwrap().clone();
+    Ok(check(&apps, port, near, &id))
 }
 
 #[tauri::command]
@@ -227,11 +231,12 @@ async fn start_app(state: State<'_, AppState>, id: String) -> Res<()> {
     let app = find(&state, &id)?;
     // Check the port again first: something may have taken it since the app was registered.
     if let Some(port) = runner::local_port(&app.url) {
-        let running_twin = ports_of_others(&state, &id)
+        let apps = state.apps.lock().unwrap().clone();
+        let running_twin = ports_of_others(&apps, &id)
             .into_iter()
             .find(|(p, _, other)| *p == port && state.runner.is_running(other));
         if let Some((_, name, _)) = running_twin {
-            let c = check(&state, port, port, &id);
+            let c = check(&apps, port, port, &id);
             return Err(format!(
                 "Port {port} is in use by {name}, which is running. Stop {name}, or edit {} to use a free port{}.",
                 app.name,
@@ -239,7 +244,7 @@ async fn start_app(state: State<'_, AppState>, id: String) -> Res<()> {
             ));
         }
         if runner::port_in_use(port) {
-            let c = check(&state, port, port, &id);
+            let c = check(&apps, port, port, &id);
             return Err(format!(
                 "Something else on this computer is already using port {port}, so {} can't start there. Edit it to use a free port{}.",
                 app.name,
@@ -334,11 +339,10 @@ async fn set_found_icon(
     dir: String,
     icon: String,
 ) -> Res<()> {
-    let mut apps = state.apps.lock().unwrap();
-    if store::set_found_icon(&mut apps, &id, &dir, &icon) {
-        store::save(&state.registry_path, &apps)?;
-    }
-    Ok(())
+    state.change(|apps| {
+        store::set_found_icon(apps, &id, &dir, &icon);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -347,21 +351,29 @@ async fn registry_location(state: State<'_, AppState>) -> Res<String> {
 }
 
 fn main() {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if !args.is_empty() {
+        std::process::exit(cli::run(args));
+    }
+    if win::relaunched_without_console() {
+        return;
+    }
+    if let Some(dir) = store::data_dir_override() {
+        // Tests with their own list get their own browser profile too.
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview"));
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let dir = app.path().app_config_dir()?;
-            let registry_path = dir.join("apps.json");
-            if let Some(parent) = dir.parent() {
-                store::migrate(
-                    &registry_path,
-                    &parent
-                        .join("com.linnathoncode.localhotel")
-                        .join("apps.json"),
-                );
-            }
+            let registry_path = store::registry_path()?;
+            // Listen for the command line before reading the list, both under the lock, so an
+            // app it registers right now is either in the file already or handed to us.
+            let lock = store::lock(&registry_path);
+            let pipe = handoff::listen(&registry_path);
+            store::migrate_old_name(&registry_path);
             let apps = store::load(&registry_path);
+            drop(lock);
             let (recheck, wake) = mpsc::channel();
             app.manage(AppState {
                 registry_path,
@@ -372,6 +384,8 @@ fn main() {
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_ports(handle, wake));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || handoff::serve(handle, pipe));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -58,6 +58,39 @@ Every push to `main` builds the app on GitHub Actions:
 
 Pushing a tag like `v0.1.0` also puts both files on a GitHub Release.
 
+## Register apps from the command line
+
+The same exe has a small command line, made for coding agents that have the built app and nothing
+else. It adds projects to the list and shows the list. It never starts, stops or removes anything.
+
+```powershell
+& "$env:LOCALAPPDATA\localhostel\localhostel.exe" add "C:\code\my site"
+& "$env:LOCALAPPDATA\localhostel\localhostel.exe" list
+& "$env:LOCALAPPDATA\localhostel\localhostel.exe" --help
+```
+
+To have an agent do it, tell it where the exe is: "Register this project in localhostel. Run
+`C:\path\to\localhostel.exe --help` to see how." The help covers every option, the exit codes and
+the `--json` output.
+
+`add` looks through the folder the way the window does. When it finds several ways to start it, or
+the port is taken, it registers nothing and lists what to add to the command. Adding the same
+folder and command again changes nothing. If localhostel is open, the app shows up at once.
+
+**Finding the exe.** It isn't put on `PATH`. An agent that wasn't told can look in this order:
+
+1. `%LOCALAPPDATA%\localhostel\localhostel.exe`, where the installer puts it unless you pick
+   another folder.
+2. `InstallLocation` under
+   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\localhostel`, for another folder.
+3. The one that's running: `(Get-Process localhostel).Path`. This also finds a portable exe.
+4. Otherwise, ask.
+
+**Keep localhostel open when the agent runs inside another app.** Windows can give programs started
+by a packaged app, such as the Claude desktop app, a private copy of localhostel's list that you
+never see. The command line notices, registers nothing and says so. With localhostel open it hands
+the project to the window instead, and that works from there too.
+
 ## Build it yourself on Windows
 
 You need, once:
@@ -78,7 +111,8 @@ npm run build   # build the release exe and installer
 The release build lands in `src-tauri\target\release\localhostel.exe`, and the installer in
 `src-tauri\target\release\bundle\nsis\`.
 
-Run the tests with `cargo test` inside `src-tauri`.
+Run the tests with `cargo test` inside `src-tauri`. To try a build without touching your real list,
+set `LOCALHOSTEL_DATA_DIR` to another folder first: the window and the command line both use it.
 
 ## Tips
 
@@ -98,5 +132,8 @@ src-tauri/src/
   discover.rs    finding the ways to start what's in a folder
   icons.rs       finding a project's own icon
   store.rs       apps.json
+  cli.rs         the command line (its --help is help.txt)
+  handoff.rs     hands an app from the command line to the open window, over a named pipe
+  win.rs         consoles and other Windows details
 .github/workflows/build.yml   builds and tests on Windows
 ```
