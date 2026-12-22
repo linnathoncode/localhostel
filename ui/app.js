@@ -24,15 +24,15 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-// 20x20 glyphs in the design system's style (file, edit and remove are its own drawings).
+// Solid shapes with one narrow cut, drawn on a 16-cell grid: sharpest at 16px. Add and close are in index.html.
 const ICONS = {
-  start: '<path d="M6.4 4.4v11.2L15.4 10Z" fill="currentColor" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/>',
-  stop: '<rect x="4.6" y="4.6" width="10.8" height="10.8" rx="2.4" fill="currentColor"/>',
-  open: '<path d="M8.4 4.2H5.6a1.8 1.8 0 0 0-1.8 1.8v8.4a1.8 1.8 0 0 0 1.8 1.8H14a1.8 1.8 0 0 0 1.8-1.8v-2.8M11.6 3.8h4.6v4.6M15.8 4.2 9.4 10.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>',
-  logs: '<path d="M5.5 3.2h5.8l4.2 4.2v8.2a1.8 1.8 0 0 1-1.8 1.8H5.5a1.8 1.8 0 0 1-1.8-1.8V5a1.8 1.8 0 0 1 1.8-1.8Z" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/><path d="M10.8 3.2V8h4.7L10.8 3.2Z" fill="currentColor"/>',
-  edit: '<path fill-rule="evenodd" clip-rule="evenodd" d="M8.7 2.5a1.3 1.3 0 0 1 2.6 0l.2 1.2a5.8 5.8 0 0 1 1.7.7l1-.7a1.3 1.3 0 0 1 1.8 1.8l-.7 1c.3.5.5 1.1.7 1.7l1.2.2a1.3 1.3 0 0 1 0 2.6l-1.2.2a5.8 5.8 0 0 1-.7 1.7l.7 1a1.3 1.3 0 0 1-1.8 1.8l-1-.7a5.8 5.8 0 0 1-1.7.7l-.2 1.2a1.3 1.3 0 0 1-2.6 0l-.2-1.2a5.8 5.8 0 0 1-1.7-.7l-1 .7a1.3 1.3 0 0 1-1.8-1.8l.7-1a5.8 5.8 0 0 1-.7-1.7l-1.2-.2a1.3 1.3 0 0 1 0-2.6l1.2-.2c.2-.6.4-1.2.7-1.7l-.7-1a1.3 1.3 0 0 1 1.8-1.8l1 .7c.5-.3 1.1-.5 1.7-.7l.2-1.2ZM10 7.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z" fill="currentColor"/>',
-  folder: '<path d="M3.4 14.6V5.8A1.6 1.6 0 0 1 5 4.2h2.8l1.9 2.2H15a1.6 1.6 0 0 1 1.6 1.6v6.6a1.6 1.6 0 0 1-1.6 1.6H5a1.6 1.6 0 0 1-1.6-1.6Z" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/><path d="M3.4 8.6h13.2" stroke="currentColor" stroke-width="2.3"/>',
-  remove: '<path d="M4 5.8h12M8 3.2h4M6 5.8l.8 10.2a1.8 1.8 0 0 0 1.8 1.6h2.8a1.8 1.8 0 0 0 1.8-1.6L14 5.8M10 9v5.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  start: '<path fill-rule="evenodd" d="M3.75 4.732A2 2 0 0 1 6.758 3.005L15.788 8.272A2 2 0 0 1 15.788 11.728L6.758 16.995A2 2 0 0 1 3.75 15.268Z" fill="currentColor"/>',
+  stop: '<path fill-rule="evenodd" d="M6.25 2.5H13.75A3.75 3.75 0 0 1 17.5 6.25V13.75A3.75 3.75 0 0 1 13.75 17.5H6.25A3.75 3.75 0 0 1 2.5 13.75V6.25A3.75 3.75 0 0 1 6.25 2.5Z" fill="currentColor"/>',
+  open: '<path fill-rule="evenodd" d="M5 3.125H7.5V9.375A3.125 3.125 0 0 0 10.625 12.5H16.875V15A3.75 3.75 0 0 1 13.125 18.75H5A3.75 3.75 0 0 1 1.25 15V6.875A3.75 3.75 0 0 1 5 3.125ZM11.92 3.17A1.125 1.125 0 0 1 12.716 1.25L17.25 1.25A1.5 1.5 0 0 1 18.75 2.75L18.75 7.284A1.125 1.125 0 0 1 16.83 8.08L15.75 7L12.795 9.955A1.125 1.125 0 0 1 11.205 9.955L10.045 8.795A1.125 1.125 0 0 1 10.045 7.205L13 4.25Z" fill="currentColor"/>',
+  logs: '<path fill-rule="evenodd" d="M5.625 1.25H11.25V5.625A3.125 3.125 0 0 0 14.375 8.75H17.5V15A3.75 3.75 0 0 1 13.75 18.75H6.25A3.75 3.75 0 0 1 2.5 15V4.375A3.125 3.125 0 0 1 5.625 1.25ZM13.125 1.5L17.25 5.75A.75 .75 0 0 1 16.75 6.875H14.375A1.25 1.25 0 0 1 13.125 5.625ZM6.5 11.563A.938 .938 0 0 1 6.5 9.688L10 9.688A.938 .938 0 0 1 10 11.563ZM6.5 15.688A.938 .938 0 0 1 6.5 13.813L13.5 13.813A.938 .938 0 0 1 13.5 15.688Z" fill="currentColor"/>',
+  edit: '<path fill-rule="evenodd" d="M13.265 3.89A.375 .375 0 0 1 13.265 3.36L13.976 2.649A1.625 1.625 0 0 1 16.274 2.649L17.351 3.726A1.625 1.625 0 0 1 17.351 6.024L16.64 6.735A.375 .375 0 0 1 16.11 6.735ZM11.36 5.265A.375 .375 0 0 1 11.89 5.265L14.735 8.11A.375 .375 0 0 1 14.735 8.64L6.606 16.769A.625 .625 0 0 1 6.357 16.921L3.6 17.817A1.125 1.125 0 0 1 2.183 16.4L3.079 13.643A.625 .625 0 0 1 3.231 13.394ZM12 18.5A1.25 1.25 0 0 1 12 16L17.5 16A1.25 1.25 0 0 1 17.5 18.5Z" fill="currentColor"/>',
+  folder: '<path fill-rule="evenodd" d="M4.375 2.5H7.75A2.5 2.5 0 0 1 9.625 3.375L11 5H15.625A3.125 3.125 0 0 1 18.75 8.125H1.25V5.625A3.125 3.125 0 0 1 4.375 2.5ZM1.25 10H18.75V14.375A3.125 3.125 0 0 1 15.625 17.5H4.375A3.125 3.125 0 0 1 1.25 14.375Z" fill="currentColor"/>',
+  remove: '<path fill-rule="evenodd" d="M6.875 3.125A1.875 1.875 0 0 1 8.75 1.25H11.25A1.875 1.875 0 0 1 13.125 3.125H17.188A1.563 1.563 0 0 1 17.188 6.25H2.813A1.563 1.563 0 0 1 2.813 3.125ZM3.5 8.125H16.5L15.625 15.875A3.25 3.25 0 0 1 12.375 18.75H7.625A3.25 3.25 0 0 1 4.375 15.875ZM7.125 11.25A.875 .875 0 0 1 8.875 11.25L8.875 15A.875 .875 0 0 1 7.125 15ZM11.125 11.25A.875 .875 0 0 1 12.875 11.25L12.875 15A.875 .875 0 0 1 11.125 15Z" fill="currentColor"/>',
 };
 
 function icon(name) {

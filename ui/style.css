@@ -181,7 +181,6 @@ button.ghost { background: transparent; border-color: transparent; color: var(--
 button.ghost:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--ink); }
 
 button.icon { width: 30px; height: 30px; padding: 0; background: transparent; }
-button.icon .ui-icon { width: 18px; height: 18px; }
 button.icon:hover:not(:disabled) { background: var(--hover); }
 button.icon:hover:not(:disabled) .ui-icon { color: var(--ink); }
 button.icon:active:not(:disabled) { transform: scale(0.94); }
