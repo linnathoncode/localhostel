@@ -261,7 +261,7 @@ dialog::backdrop { background: rgb(19 21 24 / 45%); }
 
 form label { display: grid; gap: 6px; margin-bottom: 14px; font-weight: 500; }
 form label .muted { font-weight: 400; }
-input:not([type="checkbox"]), textarea {
+input:not([type="checkbox"], [type="radio"]), textarea {
   width: 100%;
   min-height: var(--control-height);
   padding: 8px 11px;
@@ -274,7 +274,7 @@ input:not([type="checkbox"]), textarea {
 }
 input[name="name"] { font: inherit; font-weight: 400; }
 textarea { display: block; resize: vertical; }
-input:not([type="checkbox"]):focus, textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
+input:not([type="checkbox"], [type="radio"]):focus, textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
 input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; }
@@ -293,7 +293,10 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 form label.way { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; align-items: center; margin: 0; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); cursor: pointer; font-weight: 400; transition: background-color 120ms var(--ease), border-color 120ms var(--ease); }
 form label.way:hover { background: var(--hover); }
 form label.way:has(input:checked) { background: var(--sub); border-color: var(--accent); }
-.way input { grid-row: span 2; margin: 0; accent-color: var(--accent); }
+form label.way:active { background: var(--hover); box-shadow: var(--press-inset); }
+form label.way:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.way input { grid-row: span 2; }
+.way input:focus-visible { outline: none; }
 .way code { font: 400 12px/1.4 var(--font-num); color: var(--ink); overflow-wrap: anywhere; }
 .way small { font-size: 11.5px; color: var(--ink-2); }
 #discover-note { margin-top: 8px; }
@@ -307,10 +310,13 @@ form label.way:has(input:checked) { background: var(--sub); border-color: var(--
 #port-box.warn #port-msg { color: var(--signal); }
 #port-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 #port-choices:empty { display: none; }
-form label.port { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 11px 4px 8px; border: 1px solid var(--line-strong); border-radius: 999px; font: 400 12px/1.4 var(--font-num); cursor: pointer; }
-form label.port:hover { background: var(--hover); }
-form label.port:has(input:checked) { background: var(--sub); border-color: var(--accent); }
-.port input { margin: 0; accent-color: var(--accent); }
+/* The pill is the control: its radio lies invisibly over it, so keys and screen readers still work. */
+form label.port { position: relative; display: inline-flex; margin: 0; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 999px; font: 400 12px/1.4 var(--font-num); color: var(--ink-2); cursor: pointer; transition: background-color 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease), box-shadow 120ms var(--ease), transform 120ms var(--ease); }
+form label.port:hover { background: var(--hover); color: var(--ink); }
+form label.port:has(input:checked) { background: var(--sel); border-color: var(--accent); color: var(--ink); }
+form label.port:active { box-shadow: var(--press-inset); transform: scale(0.96); }
+form label.port:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.port input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 
 /* The app's own icon: on its window in the list, and as a preview in the form. */
 .icon-field { display: grid; gap: 6px; margin-bottom: 14px; font-weight: 500; }
@@ -325,9 +331,9 @@ form label.port:has(input:checked) { background: var(--sub); border-color: var(-
 .meta a.url:hover { color: var(--ink); text-decoration-color: currentColor; }
 @keyframes spin { to { transform: rotate(1turn); } }
 
-/* ---------- Checkbox ---------- */
+/* ---------- Checkbox and radio ---------- */
 
-input[type="checkbox"] { width: 14px; height: 14px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin: 0; cursor: pointer; accent-color: var(--accent); }
 @media (forced-colors: none) {
   input[type="checkbox"] {
     appearance: none;
@@ -352,6 +358,17 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; cursor: pointer; 
     border-width: 0 2px 2px 0;
     transform: translateY(-1px) rotate(45deg);
   }
+  input[type="radio"] {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--ink-2) 72%, var(--bg));
+    border-radius: 50%;
+    background: var(--bg);
+    transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+  }
+  input[type="radio"]:checked { background: var(--cta); border-color: var(--cta); }
+  input[type="radio"]:checked::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--on-cta); }
 }
 
 /* ---------- Toast ---------- */
@@ -384,6 +401,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; cursor: pointer; 
 @media (forced-colors: active) {
   .state.starting::after { background: none; color: CanvasText; }
   #sky { display: none; }
+  form label.port:has(input:checked) { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
 }
 
 @media (prefers-reduced-motion: reduce) {
