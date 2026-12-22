@@ -333,14 +333,16 @@ form label.port:active { box-shadow: var(--press-inset); transform: scale(0.96);
 form label.port:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .port input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 
-/* The app's own icon: on its window in the list, and as a preview in the form. */
+/* The app's own icon: its tile in the list, and a preview in the form. */
 .icon-field { display: grid; gap: var(--s4); font-weight: 500; }
 .icon-field .row { align-items: center; }
 .icon-field small { margin-top: var(--s4); font-weight: 400; overflow-wrap: anywhere; }
 .icon-field small:empty { display: none; }
-.tile { position: relative; display: block; width: 44px; height: 44px; }
-.app-icon { position: absolute; right: -4px; bottom: -4px; width: 22px; height: 22px; padding: 2px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgb(0 0 0 / 18%); object-fit: contain; }
-.app-icon.big { position: static; display: inline-grid; place-items: center; width: calc(var(--control-height) - 2px); height: calc(var(--control-height) - 2px); margin: 1px; /* room for its ring */ padding: var(--s4); border-radius: calc(var(--radius) - 1px); flex: none; }
+.app-icon { padding: 6px; border-radius: 11px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-strong); object-fit: contain; }
+/* Like the letters: full when running, dimmed while starting, faded when stopped. */
+.app-icon.starting { opacity: 0.6; }
+.app-icon.off { filter: grayscale(1); opacity: 0.55; }
+.app-icon.big { box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgb(0 0 0 / 18%); display: inline-grid; place-items: center; width: calc(var(--control-height) - 2px); height: calc(var(--control-height) - 2px); margin: 1px; /* room for its ring */ padding: var(--s4); border-radius: calc(var(--radius) - 1px); flex: none; }
 .app-icon.big img { width: 100%; height: 100%; object-fit: contain; }
 /* Anybody sits high in its line: 3px here and 2px in .log-head put its capitals on the centre. */
 .app-icon.letter { padding: 7px var(--s4) var(--s4); color: #24272d; font: 800 15px/1 var(--font-display); }

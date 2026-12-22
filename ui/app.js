@@ -98,13 +98,15 @@ function render() {
     ...apps.map((a) => {
       const st = stateOf(a);
       const isBusy = busy.has(a.id);
-      const room = el("canvas", { class: "room", title: st.text });
-      Chrome.paintRoom(room, a.name, st.room);
+      const letter = el("canvas", { class: "room", title: st.text });
+      Chrome.paintRoom(letter, a.name, st.room);
       const mainBtn = a.running
         ? el("button", { class: "stop main-btn", disabled: isBusy, onclick: () => stop(a.id) }, icon("stop"), "Stop")
         : el("button", { class: "primary main-btn", disabled: isBusy, onclick: () => start(a.id) }, icon("start"), "Start");
-      // The app's own icon sits on its window when it has one; the window keeps its first letter otherwise.
-      const tile = a.icon ? el("span", { class: "tile" }, room, el("img", { class: "app-icon", src: a.icon, alt: "" })) : room;
+      // The lit or dark letter stands in for an app without an icon.
+      const tile = a.icon
+        ? el("img", { class: `room app-icon ${st.room}`, src: a.icon, alt: "", title: st.text, onerror: (e) => e.target.replaceWith(letter) })
+        : letter;
       const link = a.url
         ? el("a", { class: "url", href: a.url, title: `Open ${a.url}`, onclick: (e) => { e.preventDefault(); call("open_in_browser", { id: a.id }); } }, a.url.replace(/^https?:\/\//, ""))
         : "no URL";
