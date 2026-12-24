@@ -190,6 +190,7 @@ button.danger:hover:not(:disabled) .ui-icon { color: var(--neg); }
 
 #app-list { list-style: none; margin: 0; padding: 0; }
 .app {
+  --row: var(--bg);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -199,9 +200,15 @@ button.danger:hover:not(:disabled) .ui-icon { color: var(--neg); }
   border-bottom: 1px solid var(--line);
   transition: background-color 120ms var(--ease);
 }
-.app.selected { background-color: var(--sel); }
+.app.selected { --row: var(--sel); background-color: var(--row); }
 
 .room { display: block; width: 44px; height: 44px; }
+
+/* The kind of git branch, on the corner of the tile. */
+.tile { position: relative; }
+.branch-icon { position: absolute; right: -9px; bottom: -9px; width: 27px; height: 27px; overflow: visible; pointer-events: none; fill: var(--ink); }
+.branch-icon .bite { fill: var(--row); stroke: var(--row); stroke-width: 6.8px; stroke-linejoin: round; }
+.branch-icon .cuts { fill: var(--row); }
 
 .info { min-width: 0; display: grid; gap: var(--s4); }
 .name { display: flex; flex-wrap: wrap; gap: 0 var(--s8); align-items: baseline; font: 650 14.5px/1.3 var(--font-display); font-stretch: 125%; letter-spacing: -0.01em; }
@@ -226,7 +233,11 @@ button.danger:hover:not(:disabled) .ui-icon { color: var(--neg); }
 
 .meta { color: var(--ink-2); font-family: var(--font-num); font-size: var(--mono-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta code { font: inherit; color: var(--ink); }
-.meta.dir { color: var(--ink-3); }
+.meta.dir { display: flex; align-items: center; gap: var(--s8); color: var(--ink-3); }
+.meta.dir span { overflow: hidden; text-overflow: ellipsis; }
+/* A long path gives way before the branch does. */
+.path { flex: 0 1 auto; min-width: 0; }
+.branch { flex: none; max-width: 60%; color: var(--ink-2); }
 
 .buttons { display: flex; align-items: center; gap: var(--s4); }
 /* Start and Stop are the same width, so the column has one left edge. */

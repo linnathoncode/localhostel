@@ -16,6 +16,8 @@ start it, stop it, open it and read its output from one window.
   port. Then you change it in the project.
 - **Stops everything it started.** Stop ends the whole process tree, so nothing keeps holding the
   port. Closing localhostel stops all your running projects.
+- **Shows the git branch.** Each project that uses git has its current branch next to its folder.
+  An icon on its tile shows the kind of branch, like feat, fix or test. On main there is none.
 - **Shows each project's icon.** It uses the favicon or logo it finds in the project, or a picture
   you choose. Without one, you see its first letter.
 

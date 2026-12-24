@@ -12,8 +12,10 @@
       {
         "title": "localhostel",
         "theme": "Light",
-        "width": 960,
-        "height": 660,
+        "width": 1040,
+        "height": 840,
+        "center": true,
+        "preventOverflow": true,
         "minWidth": 640,
         "minHeight": 420
       }

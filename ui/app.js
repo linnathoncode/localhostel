@@ -35,6 +35,71 @@ const ICONS = {
   remove: '<path fill-rule="evenodd" d="M6.875 3.125A1.875 1.875 0 0 1 8.75 1.25H11.25A1.875 1.875 0 0 1 13.125 3.125H17.188A1.563 1.563 0 0 1 17.188 6.25H2.813A1.563 1.563 0 0 1 2.813 3.125ZM3.5 8.125H16.5L15.625 15.875A3.25 3.25 0 0 1 12.375 18.75H7.625A3.25 3.25 0 0 1 4.375 15.875ZM7.125 11.25A.875 .875 0 0 1 8.875 11.25L8.875 15A.875 .875 0 0 1 7.125 15ZM11.125 11.25A.875 .875 0 0 1 12.875 11.25L12.875 15A.875 .875 0 0 1 11.125 15Z" fill="currentColor"/>',
 };
 
+// Kinds of git branch that are easy to tell apart, with the names people give them. A name counts
+// when it's the whole branch or its first word: fix, fix/spinner, fix-spinner.
+const BRANCH_KINDS = {
+  feat: "feat feature features",
+  fix: "fix fixes bug bugfix hotfix",
+  test: "test tests testing",
+  experiment: "experiment experimental exp spike wip try",
+  dev: "dev develop development staging",
+  release: "release releases rc",
+  docs: "doc docs",
+  tidy: "chore refactor cleanup polish perf optimize optimization style ci build deps",
+};
+// Each is a solid shape, then the parts cut out of it. Main has none, so a whole tile means main.
+const BRANCH_ICONS = {
+  feat: [
+    '<path d="M10 .6C11.7 5.8 14.2 8.3 19.4 10C14.2 11.7 11.7 14.2 10 19.4C8.3 14.2 5.8 11.7 .6 10C5.8 8.3 8.3 5.8 10 .6Z"/>',
+  ],
+  fix: [
+    '<path d="M13.9 .8A5.9 5.9 0 0 0 7 8.5L1.5 14A3.2 3.2 0 0 0 6 18.5L11.5 13A5.9 5.9 0 0 0 19.2 6.1L15.6 9.7L11.6 8.4L10.3 4.4Z"/>',
+  ],
+  test: [
+    '<g transform="rotate(28 10 10)"><rect x="4.6" y=".4" width="10.8" height="3.6" rx="1.5"/><path d="M6 3H14V15.6A4 4 0 0 1 6 15.6Z"/></g>',
+    '<g transform="rotate(28 10 10)"><rect x="7.7" y="5" width="4.6" height="3.6" rx=".6"/></g>',
+  ],
+  experiment: [
+    '<path d="M6.8 1H13.2A1.4 1.4 0 0 1 13.2 3.8H12.8V7.6L18.3 15.6A2.3 2.3 0 0 1 16.4 19.2H3.6A2.3 2.3 0 0 1 1.7 15.6L7.2 7.6V3.8H6.8A1.4 1.4 0 0 1 6.8 1Z"/>',
+    '<path d="M4.6 12.3H15.4L14.5 10.9H5.5Z"/>',
+  ],
+  dev: [
+    '<rect x=".8" y="2.2" width="18.4" height="15.6" rx="3.8"/>',
+    '<path d="M4.6 6.6L8 10L4.6 13.4" fill="none" stroke="var(--row)" stroke-width="2"/><rect x="10" y="12.3" width="5.4" height="2"/>',
+  ],
+  release: [
+    '<path d="M10 .4C13.8 3 15.2 6.6 15.2 10.4L18.4 13.6V18.2L13.4 16.4H6.6L1.6 18.2V13.6L4.8 10.4C4.8 6.6 6.2 3 10 .4ZM8 17.4H12L10 20Z"/>',
+    '<circle cx="10" cy="8.2" r="2.1"/>',
+  ],
+  docs: [
+    '<path d="M5 .9H12L17.2 6.1V16.6A2.6 2.6 0 0 1 14.6 19.2H5.4A2.6 2.6 0 0 1 2.8 16.6V3.1A2.2 2.2 0 0 1 5 .9Z"/>',
+    '<rect x="6" y="8.6" width="8" height="1.7"/><rect x="6" y="12.8" width="8" height="1.7"/>',
+  ],
+  tidy: [
+    '<g transform="rotate(40 10 10)"><rect x="8.4" y="-1.4" width="3.2" height="10" rx="1.6"/><path d="M7 7.6H13A2 2 0 0 1 15 9.6V11H5V9.6A2 2 0 0 1 7 7.6ZM5 11H15L16.6 20H3.4Z"/></g>',
+    '<g transform="rotate(40 10 10)"><rect x="4.4" y="11.2" width="11.2" height="1.4"/></g>',
+  ],
+  other: [
+    '<circle cx="5.2" cy="4.2" r="3.4"/><circle cx="5.2" cy="15.8" r="3.4"/><circle cx="15" cy="5.6" r="3.4"/><path d="M3.7 5H6.7V10.2C7.6 9.7 8.6 9.5 10 9.5C12.4 9.5 13.5 8.6 13.5 6H16.5C16.5 10.4 14 12.5 10.2 12.5C7.8 12.5 6.7 13.2 6.7 15H3.7Z"/>',
+  ],
+};
+
+function branchKind(branch) {
+  const name = branch.toLowerCase();
+  if (["main", "master", "trunk"].includes(name)) return "main";
+  const first = name.split(/[/_-]/)[0];
+  return Object.keys(BRANCH_KINDS).find((kind) => BRANCH_KINDS[kind].split(" ").includes(first)) || "other";
+}
+
+// Sits on the corner of the app's tile. The shape is drawn twice: first fatter and in the row's own
+// colour, which takes a bite out of the tile, then in ink.
+function branchIcon(kind) {
+  const [shape, cuts = ""] = BRANCH_ICONS[kind];
+  const t = document.createElement("template");
+  t.innerHTML = `<svg class="branch-icon" viewBox="-3.2 -3.2 26.4 26.4" aria-hidden="true"><g class="bite">${shape}</g><g>${shape}</g><g class="cuts">${cuts}</g></svg>`;
+  return t.content.firstChild;
+}
+
 function icon(name) {
   const t = document.createElement("template");
   t.innerHTML = `<svg class="ui-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -107,19 +172,25 @@ function render() {
       const tile = a.icon
         ? el("img", { class: `room app-icon ${st.room}`, src: a.icon, alt: "", title: st.text, onerror: (e) => e.target.replaceWith(letter) })
         : letter;
+      const kind = a.branch ? branchKind(a.branch) : "main";
       const link = a.url
         ? el("a", { class: "url", href: a.url, title: `Open ${a.url}`, onclick: (e) => { e.preventDefault(); call("open_in_browser", { id: a.id }); } }, a.url.replace(/^https?:\/\//, ""))
         : "no URL";
       return el(
         "li",
         { class: "app" + (selectedLogId === a.id ? " selected" : "") },
-        tile,
+        el("div", { class: "tile" }, tile, kind !== "main" && branchIcon(kind)),
         el(
           "div",
           { class: "info" },
           el("div", { class: "name" }, a.name, el("span", { class: "state " + st.cls }, st.text)),
           el("div", { class: "meta" }, el("code", {}, a.command), "  ·  ", link),
-          el("div", { class: "meta dir", title: a.dir }, a.dir)
+          el(
+            "div",
+            { class: "meta dir" },
+            a.branch && el("span", { class: "branch", title: `On git branch ${a.branch}` }, a.branch),
+            el("span", { class: "path", title: a.dir }, a.dir)
+          )
         ),
         el(
           "div",

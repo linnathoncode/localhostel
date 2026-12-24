@@ -3,6 +3,7 @@
 
 mod cli;
 mod discover;
+mod git;
 mod handoff;
 mod icons;
 mod runner;
@@ -30,6 +31,8 @@ struct AppState {
     /// Which URLs answered on the last port check. Kept up to date by `watch_ports`, so
     /// listing the apps never waits on the network.
     listening: Mutex<HashMap<String, bool>>,
+    /// The git branch of each app's folder, by folder. Kept up to date by `watch_ports` too.
+    branches: Mutex<HashMap<String, String>>,
     /// Wakes `watch_ports` early, after something that may change a port's state.
     recheck: Mutex<Sender<()>>,
 }
@@ -53,16 +56,24 @@ impl AppState {
 /// How often the ports are checked when nothing else asks for it.
 const PORT_CHECK_EVERY: Duration = Duration::from_millis(1000);
 
-/// Check every app's port in the background, all at once, and tell the window when anything
+/// Check every app's port and git branch in the background, and tell the window when anything
 /// changes. Runs from startup, so the first answers are usually in before the window asks.
 fn watch_ports(handle: AppHandle, wake: mpsc::Receiver<()>) {
     let mut first = true;
     loop {
         let state = handle.state::<AppState>();
-        let mut urls: Vec<String> = state
-            .apps
-            .lock()
-            .unwrap()
+        let apps = state.apps.lock().unwrap().clone();
+        let on: HashMap<String, String> = apps
+            .iter()
+            .filter_map(|a| Some((a.dir.clone(), git::branch(Path::new(&a.dir))?)))
+            .collect();
+        let switched = {
+            let mut branches = state.branches.lock().unwrap();
+            let switched = *branches != on;
+            *branches = on;
+            switched
+        };
+        let mut urls: Vec<String> = apps
             .iter()
             .filter(|a| !a.url.is_empty())
             .map(|a| a.url.clone())
@@ -76,7 +87,7 @@ fn watch_ports(handle: AppHandle, wake: mpsc::Receiver<()>) {
             *listening = found;
             changed
         };
-        if changed || first {
+        if changed || switched || first {
             let _ = handle.emit("apps-changed", ());
         }
         first = false;
@@ -96,6 +107,8 @@ struct AppStatus {
     pid: Option<u32>,
     /// Something answers on the app's URL port (started by us or not).
     listening: bool,
+    /// The git branch its folder is on. None without git.
+    branch: Option<String>,
 }
 
 type Res<T> = Result<T, String>;
@@ -135,6 +148,7 @@ fn clean(mut app: AppEntry) -> Res<AppEntry> {
 async fn list_apps(state: State<'_, AppState>) -> Res<Vec<AppStatus>> {
     let apps = state.apps.lock().unwrap().clone();
     let listening = state.listening.lock().unwrap().clone();
+    let branches = state.branches.lock().unwrap().clone();
     Ok(apps
         .into_iter()
         .map(|app| {
@@ -142,6 +156,7 @@ async fn list_apps(state: State<'_, AppState>) -> Res<Vec<AppStatus>> {
             AppStatus {
                 pid: state.runner.pid(&app.id),
                 listening: listening.get(&app.url).copied().unwrap_or(false),
+                branch: branches.get(&app.dir).cloned(),
                 running,
                 app,
             }
@@ -380,6 +395,7 @@ fn main() {
                 apps: Mutex::new(apps),
                 runner: Runner::default(),
                 listening: Mutex::new(HashMap::new()),
+                branches: Mutex::new(HashMap::new()),
                 recheck: Mutex::new(recheck),
             });
             let handle = app.handle().clone();
