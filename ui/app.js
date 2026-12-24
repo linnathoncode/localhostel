@@ -127,6 +127,8 @@ async function call(cmd, args) {
 function stateOf(a) {
   if (a.running && (a.listening || !a.url)) return { cls: "ready", room: "on", text: "Running" };
   if (a.running) return { cls: "starting", room: "starting", text: "Starting…" };
+  if (a.outside?.yours) return { cls: "ready", room: "on", text: `Running, started by ${a.outside.by}` };
+  if (a.outside) return { cls: "warn", room: "off", text: `Port used by ${a.outside.program}` };
   if (a.listening) return { cls: "warn", room: "off", text: "Port already in use" };
   return { cls: "", room: "off", text: "Stopped" };
 }
@@ -152,7 +154,7 @@ function render() {
   if (key === lastRender) return;
   lastRender = key;
 
-  const running = apps.filter((a) => a.running).length;
+  const running = apps.filter((a) => a.running || a.outside?.yours).length;
   $("#summary").textContent = apps.length
     ? `${apps.length} app${apps.length === 1 ? "" : "s"}, ${running} running`
     : "Your local web apps";
@@ -165,8 +167,8 @@ function render() {
       const isBusy = busy.has(a.id);
       const letter = el("canvas", { class: "room", title: st.text });
       Chrome.paintRoom(letter, a.name, st.room);
-      const mainBtn = a.running
-        ? el("button", { class: "stop main-btn", disabled: isBusy, onclick: () => stop(a.id) }, icon("stop"), "Stop")
+      const mainBtn = a.running || a.outside?.yours
+        ? el("button", { class: "stop main-btn", disabled: isBusy, onclick: () => (a.running ? stop(a.id) : stopOutside(a)) }, icon("stop"), "Stop")
         : el("button", { class: "primary main-btn", disabled: isBusy, onclick: () => start(a.id) }, icon("start"), "Start");
       // The lit or dark letter stands in for an app without an icon.
       const tile = a.icon
@@ -233,6 +235,22 @@ async function stop(id) {
   }
 }
 
+// Something else started it and may still need it, so ask first.
+async function stopOutside(a) {
+  const { by, token } = a.outside;
+  const who = by[0].toUpperCase() + by.slice(1);
+  if (!confirm(`${who} started ${a.name}, not localhostel, and may still be using it. Stop it anyway?`)) return;
+  busy.add(a.id);
+  render();
+  try {
+    await call("stop_outside", { id: a.id, token });
+  } catch (_) {
+  } finally {
+    busy.delete(a.id);
+    refresh();
+  }
+}
+
 async function remove(a) {
   const msg = a.running
     ? `Stop and remove ${a.name}? Its files stay where they are.`
@@ -271,7 +289,11 @@ async function refreshLogs() {
   } catch (_) {
     return;
   }
-  const text = lines.length ? lines.join("\n") : "No output yet. Press Start to run the app.";
+  const outside = apps.find((a) => a.id === selectedLogId)?.outside;
+  const none = outside?.yours
+    ? `No output here, because ${outside.by} started this app. Look for it there.`
+    : "No output yet. Press Start to run the app.";
+  const text = lines.length ? lines.join("\n") : none;
   if (text === lastLogText) return;
   lastLogText = text;
   const body = $("#log-body");

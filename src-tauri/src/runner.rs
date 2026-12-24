@@ -156,9 +156,8 @@ fn shell_command(command: &str) -> Command {
     }
 }
 
-/// Stop the process and everything it started (npm -> node -> vite, etc.).
-fn kill_tree(child: &mut Child) {
-    let pid = child.id();
+/// End a process and everything it started, by its number.
+pub fn end_tree(pid: u32) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -169,6 +168,14 @@ fn kill_tree(child: &mut Child) {
             .stderr(Stdio::null())
             .status();
     }
+    #[cfg(not(windows))]
+    let _ = pid;
+}
+
+/// Stop the process and everything it started (npm -> node -> vite, etc.).
+fn kill_tree(child: &mut Child) {
+    let pid = child.id();
+    end_tree(pid);
     #[cfg(not(windows))]
     {
         let group = format!("-{pid}");

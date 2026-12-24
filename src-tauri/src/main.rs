@@ -6,6 +6,7 @@ mod discover;
 mod git;
 mod handoff;
 mod icons;
+mod outside;
 mod runner;
 mod store;
 mod win;
@@ -33,6 +34,8 @@ struct AppState {
     listening: Mutex<HashMap<String, bool>>,
     /// The git branch of each app's folder, by folder. Kept up to date by `watch_ports` too.
     branches: Mutex<HashMap<String, String>>,
+    /// Who runs the apps whose port answers though localhostel didn't start them, by app id.
+    outside: Mutex<HashMap<String, outside::Owner>>,
     /// Wakes `watch_ports` early, after something that may change a port's state.
     recheck: Mutex<Sender<()>>,
 }
@@ -81,13 +84,32 @@ fn watch_ports(handle: AppHandle, wake: mpsc::Receiver<()>) {
         urls.sort();
         urls.dedup();
         let found = runner::probe_all(&urls);
+        let strangers: Vec<&AppEntry> = apps
+            .iter()
+            .filter(|a| found.get(&a.url) == Some(&true) && !state.runner.is_running(&a.id))
+            .collect();
+        let owners: HashMap<String, outside::Owner> = if strangers.is_empty() {
+            HashMap::new()
+        } else {
+            let look = outside::Look::now();
+            strangers
+                .iter()
+                .filter_map(|a| Some((a.id.clone(), look.owner(&a.url, &a.dir)?)))
+                .collect()
+        };
+        let handed_over = {
+            let mut outside = state.outside.lock().unwrap();
+            let handed_over = *outside != owners;
+            *outside = owners;
+            handed_over
+        };
         let changed = {
             let mut listening = state.listening.lock().unwrap();
             let changed = *listening != found;
             *listening = found;
             changed
         };
-        if changed || switched || first {
+        if changed || switched || handed_over || first {
             let _ = handle.emit("apps-changed", ());
         }
         first = false;
@@ -109,6 +131,8 @@ struct AppStatus {
     listening: bool,
     /// The git branch its folder is on. None without git.
     branch: Option<String>,
+    /// Who runs it, when its port answers and localhostel didn't start it.
+    outside: Option<outside::Owner>,
 }
 
 type Res<T> = Result<T, String>;
@@ -149,6 +173,7 @@ async fn list_apps(state: State<'_, AppState>) -> Res<Vec<AppStatus>> {
     let apps = state.apps.lock().unwrap().clone();
     let listening = state.listening.lock().unwrap().clone();
     let branches = state.branches.lock().unwrap().clone();
+    let outside = state.outside.lock().unwrap().clone();
     Ok(apps
         .into_iter()
         .map(|app| {
@@ -157,6 +182,7 @@ async fn list_apps(state: State<'_, AppState>) -> Res<Vec<AppStatus>> {
                 pid: state.runner.pid(&app.id),
                 listening: listening.get(&app.url).copied().unwrap_or(false),
                 branch: branches.get(&app.dir).cloned(),
+                outside: outside.get(&app.id).filter(|_| !running).cloned(),
                 running,
                 app,
             }
@@ -294,6 +320,16 @@ async fn stop_app(state: State<'_, AppState>, id: String) -> Res<()> {
     Ok(())
 }
 
+/// Stop an app that something else started. The window asks the user first; `token` says which
+/// process they were asked about.
+#[tauri::command]
+async fn stop_outside(state: State<'_, AppState>, id: String, token: String) -> Res<()> {
+    let app = find(&state, &id)?;
+    let done = outside::stop(&app.name, &app.url, &app.dir, &token);
+    state.recheck_ports();
+    done
+}
+
 #[tauri::command]
 async fn app_logs(state: State<'_, AppState>, id: String) -> Res<Vec<String>> {
     Ok(state.runner.logs_for(&id))
@@ -396,6 +432,7 @@ fn main() {
                 runner: Runner::default(),
                 listening: Mutex::new(HashMap::new()),
                 branches: Mutex::new(HashMap::new()),
+                outside: Mutex::new(HashMap::new()),
                 recheck: Mutex::new(recheck),
             });
             let handle = app.handle().clone();
@@ -410,6 +447,7 @@ fn main() {
             remove_app,
             start_app,
             stop_app,
+            stop_outside,
             app_logs,
             open_in_browser,
             open_folder,
