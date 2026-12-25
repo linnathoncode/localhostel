@@ -20,17 +20,17 @@
 /* ---------- Tokens ---------- */
 
 :root {
-  /* Always light. "light dark" here (and no "theme" in tauri.conf.json) would follow Windows again. */
-  color-scheme: light;
+  /* theme.rs tells the web view which: light, unless another is picked in the window's menu. */
+  color-scheme: light dark;
 
-  --bg: light-dark(#fcfbf9, #131518);
-  --sub: light-dark(#f4f2ec, #191c20);
-  --hover: light-dark(#eae7df, #22262c);
-  --line: light-dark(#e5e1d8, #252930);
-  --line-strong: light-dark(#d4cfc4, #343a44);
-  --ink: light-dark(#181a1f, #f0efea);
-  --ink-2: light-dark(#515661, #9ea3ad);
-  --ink-3: light-dark(#787d87, #747b86);
+  --bg: light-dark(#fcfbf9, #121212); /* chrome.js and theme.rs have the dark one too */
+  --sub: light-dark(#f4f2ec, #181818);
+  --hover: light-dark(#eae7df, #262626);
+  --line: light-dark(#e5e1d8, #292929);
+  --line-strong: light-dark(#d4cfc4, #3b3b3b);
+  --ink: light-dark(#181a1f, #ededed);
+  --ink-2: light-dark(#515661, #a6a6a6);
+  --ink-3: light-dark(#787d87, #808080);
   --pos: light-dark(#1e7e48, #4ade80);
   --neg: light-dark(#b8423a, #df6b62);
   --signal: light-dark(#87502f, #ffc391);
@@ -41,11 +41,11 @@
   --term-cyan: light-dark(#1d6a74, #74c9d1);
 
   /* Print Ink: near-black. */
-  --cta: light-dark(#24272d, #d9d8d2);
-  --accent: light-dark(#24272d, #f0efea);
-  --cta-hover: light-dark(#3d424b, #f0efea);
-  --cta-press: light-dark(#121418, #bdbcb6);
-  --on-cta: light-dark(#fcfbf9, #181a1f);
+  --cta: light-dark(#24272d, #d6d6d6);
+  --accent: light-dark(#24272d, #ededed);
+  --cta-hover: light-dark(#3d424b, #ededed);
+  --cta-press: light-dark(#121418, #bababa);
+  --on-cta: light-dark(#fcfbf9, #181818);
   --sel: color-mix(in srgb, var(--cta) 12%, var(--bg));
 
   --font-ui: "Inter", system-ui, "Segoe UI", sans-serif;
@@ -319,7 +319,7 @@ dialog {
   box-shadow: 0 5px 14px rgb(0 0 0 / 16%);
 }
 dialog[open] { display: flex; animation: rise 160ms var(--ease); }
-dialog::backdrop { background: rgb(19 21 24 / 45%); }
+dialog::backdrop { background: light-dark(rgb(19 21 24 / 45%), rgb(0 0 0 / 60%)); }
 
 /* One gap between everything in the form. The column has a fixed width, so a scrollbar takes its room
    from the right padding and the fields don't move. */
@@ -386,7 +386,7 @@ form label.port:has(input:focus-visible) { outline: 2px solid var(--accent); out
 .icon-field .row { align-items: center; }
 .icon-field small { margin-top: var(--s4); font-weight: 400; overflow-wrap: anywhere; }
 .icon-field small:empty { display: none; }
-.app-icon { padding: 6px; border-radius: 11px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-strong); object-fit: contain; }
+.app-icon { padding: 6px; border-radius: 11px; background: light-dark(#fff, #e4e4e4); box-shadow: inset 0 0 0 1px var(--line-strong); object-fit: contain; }
 /* Like the letters: full when running, dimmed while starting, faded when stopped. */
 .app-icon.starting { opacity: 0.6; }
 .app-icon.off { filter: grayscale(1); opacity: 0.55; }
@@ -484,6 +484,19 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
   .state.starting::after { background: none; color: CanvasText; }
   #sky { display: none; }
   form label.port:has(input:checked) { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
+}
+
+/* The chrome has a trace of blue, which only shows on black. */
+@media (prefers-color-scheme: dark) {
+  .wordmark, canvas.room, button.primary { filter: grayscale(1); }
+  /* The shimmer around the letters ends at the picture's edge, which shows here too: fade it out. */
+  .wordmark {
+    --fade: transparent, #000 calc(var(--mark) * 0.14), #000 calc(100% - var(--mark) * 0.14), transparent;
+    mask: linear-gradient(var(--fade)), linear-gradient(90deg, var(--fade));
+    mask-composite: intersect;
+  }
+  button.primary:hover:not(:disabled) { filter: grayscale(1) brightness(1.2); }
+  button.primary:active:not(:disabled) { filter: grayscale(1) brightness(0.8); }
 }
 
 @media (prefers-reduced-motion: reduce) {

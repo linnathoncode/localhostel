@@ -10,6 +10,7 @@ mod output;
 mod outside;
 mod runner;
 mod store;
+mod theme;
 mod win;
 
 use std::collections::HashMap;
@@ -469,10 +470,15 @@ fn main() {
         // Tests with their own list get their own browser profile too.
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview"));
     }
+    let theme = store::registry_path().map_or(theme::Theme::Light, |path| theme::load(&path));
+    let mut context = tauri::generate_context!();
+    for window in &mut context.config_mut().app.windows {
+        theme.set_up(window);
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             let registry_path = store::registry_path()?;
             // Listen for the command line before reading the list, both under the lock, so an
             // app it registers right now is either in the file already or handed to us.
@@ -481,6 +487,9 @@ fn main() {
             store::migrate_old_name(&registry_path);
             let apps = store::load(&registry_path);
             drop(lock);
+            if let Some(window) = app.get_webview_window("main") {
+                theme::add_to_menu(window, registry_path.clone(), theme);
+            }
             let (recheck, wake) = mpsc::channel();
             app.manage(AppState {
                 registry_path,
@@ -517,7 +526,7 @@ fn main() {
             check_port,
             registry_location,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building localhostel");
 
     app.run(|handle, event| {

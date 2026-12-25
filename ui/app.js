@@ -1063,6 +1063,12 @@ addEventListener("resize", () => {
   resizeFrame = requestAnimationFrame(paintHeader);
 });
 
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  paintHeader();
+  lastRender = "";
+  render();
+});
+
 // Port checks happen in the background; this arrives as soon as one changes.
 window.__TAURI__.event.listen("apps-changed", refresh);
 setInterval(refresh, 1500);

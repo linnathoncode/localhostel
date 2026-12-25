@@ -10,6 +10,8 @@ window.Chrome = (() => {
   const BAYER = [0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21];
   const dither = (x, y) => (BAYER[(y & 7) * 8 + (x & 7)] + 0.5) / 64;
 
+  const darkMode = matchMedia("(prefers-color-scheme: dark)");
+
   function makeCanvas(w, h) {
     const c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(w));
@@ -182,7 +184,7 @@ window.Chrome = (() => {
 
   function paintRoom(canvas, name, state) {
     const letter = (name.match(/[\p{L}\p{N}]/u) || ["#"])[0].toLowerCase();
-    const key = letter + "|" + state;
+    const key = `${letter}|${state}|${darkMode.matches}`;
     if (!tiles.has(key)) {
       if (!hasLetter(letter)) {
         show(canvas, drawTile(null, state));
@@ -219,16 +221,17 @@ window.Chrome = (() => {
     const x = canvas.getContext("2d");
     const tile = (inset) => { x.beginPath(); x.roundRect(inset, inset, size - inset * 2, size - inset * 2, 11 * SCALE - inset); };
 
+    const dark = darkMode.matches;
     if (state === "off") {
-      x.fillStyle = "#ebe7de";
+      x.fillStyle = dark ? "#1d1d1d" : "#ebe7de";
       tile(0); x.fill();
-      x.strokeStyle = "#d4cfc4";
+      x.strokeStyle = dark ? "#333" : "#d4cfc4";
       x.lineWidth = SCALE;
       tile(SCALE / 2); x.stroke();
     } else {
       const night = x.createLinearGradient(0, 0, 0, size);
-      night.addColorStop(0, "#2b2e35");
-      night.addColorStop(1, "#08080a");
+      night.addColorStop(0, dark ? "#3c3c3c" : "#2b2e35");
+      night.addColorStop(1, dark ? "#1a1a1a" : "#08080a");
       x.fillStyle = night;
       tile(0); x.fill();
       tile(0); x.clip();
@@ -248,7 +251,7 @@ window.Chrome = (() => {
     }
     x.imageSmoothingEnabled = false;
     if (state === "starting") x.globalAlpha = 0.35;
-    x.drawImage(state === "off" ? flat(glyph, "#aaa498") : glyph, ...at);
+    x.drawImage(state === "off" ? flat(glyph, dark ? "#666" : "#aaa498") : glyph, ...at);
     return canvas;
   }
 
@@ -257,7 +260,7 @@ window.Chrome = (() => {
   // The band of graphite on porcelain is one shape: a thin straight line right under the wordmark,
   // dense at the top like a shadow cast by the letters, which after the last letter sweeps up and
   // widens into the curve that fans out to the right. One grain covers one CSS pixel, so the texture
-  // looks the same at every window width.
+  // looks the same at every window width. In the dark it's the other way round: silver dust on black.
 
   // darkness across the band
   const BU = [-1.4, -0.75, -0.32, -0.1, 0, 0.14, 0.5, 1.5, 3.2];
@@ -334,12 +337,16 @@ window.Chrome = (() => {
   }
 
   function put(f, img, at) {
-    const d = img.data;
+    const d = img.data, dark = darkMode.matches;
     for (let k = 0, p = 0; k < f.w * f.h; k++, p += 4) {
       const v = Math.min(1.15, at(k));
-      d[p] = 252 - v * 196;
-      d[p + 1] = 251 - v * 193;
-      d[p + 2] = 249 - v * 184;
+      if (dark) {
+        d[p] = d[p + 1] = d[p + 2] = 18 + v * 180;
+      } else {
+        d[p] = 252 - v * 196;
+        d[p + 1] = 251 - v * 193;
+        d[p + 2] = 249 - v * 184;
+      }
       d[p + 3] = 255;
     }
     f.x.putImageData(img, 0, 0);
