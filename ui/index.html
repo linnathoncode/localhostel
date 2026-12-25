@@ -31,13 +31,23 @@
   </main>
 
   <section id="log-panel" hidden>
+    <div id="log-grip" role="separator" aria-orientation="horizontal" aria-label="Height of the logs" tabindex="0" title="Drag to resize, double-click to reset"></div>
     <div class="log-head">
       <strong id="log-title">Logs</strong>
       <span class="spacer"></span>
+      <div id="log-search" role="search" hidden>
+        <span id="log-found" class="muted small" aria-live="polite"></span>
+        <input id="log-find" placeholder="Find" aria-label="Find in the logs" spellcheck="false" autocomplete="off" />
+      </div>
+      <div class="log-tools">
+        <button id="log-search-btn" class="ghost icon" aria-label="Find" title="Find (Ctrl+F)"></button>
+        <button id="log-copy" class="ghost icon" aria-label="Copy" title="Copy the selection, or everything"></button>
+        <button id="log-clear" class="ghost icon" aria-label="Clear" title="Clear"></button>
+      </div>
       <label class="muted small"><input type="checkbox" id="log-follow" checked /> Follow</label>
-      <button id="log-close" class="ghost small"><svg class="ui-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill-rule="evenodd" d="M4.616 3.509A1.25 1.25 0 0 1 6.384 3.509L10 7.125L13.616 3.509A1.25 1.25 0 0 1 15.384 3.509L16.491 4.616A1.25 1.25 0 0 1 16.491 6.384L12.875 10L16.491 13.616A1.25 1.25 0 0 1 16.491 15.384L15.384 16.491A1.25 1.25 0 0 1 13.616 16.491L10 12.875L6.384 16.491A1.25 1.25 0 0 1 4.616 16.491L3.509 15.384A1.25 1.25 0 0 1 3.509 13.616L7.125 10L3.509 6.384A1.25 1.25 0 0 1 3.509 4.616Z" fill="currentColor"/></svg>Close</button>
+      <button id="log-close" class="ghost icon" aria-label="Close" title="Close"><svg class="ui-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill-rule="evenodd" d="M4.616 3.509A1.25 1.25 0 0 1 6.384 3.509L10 7.125L13.616 3.509A1.25 1.25 0 0 1 15.384 3.509L16.491 4.616A1.25 1.25 0 0 1 16.491 6.384L12.875 10L16.491 13.616A1.25 1.25 0 0 1 16.491 15.384L15.384 16.491A1.25 1.25 0 0 1 13.616 16.491L10 12.875L6.384 16.491A1.25 1.25 0 0 1 4.616 16.491L3.509 15.384A1.25 1.25 0 0 1 3.509 13.616L7.125 10L3.509 6.384A1.25 1.25 0 0 1 3.509 4.616Z" fill="currentColor"/></svg></button>
     </div>
-    <pre id="log-body"></pre>
+    <pre id="log-body" tabindex="0" aria-label="Output"></pre>
   </section>
 
   <dialog id="editor">

@@ -32,6 +32,10 @@ const ICONS = {
   logs: '<path fill-rule="evenodd" d="M5.625 1.25H11.25V5.625A3.125 3.125 0 0 0 14.375 8.75H17.5V15A3.75 3.75 0 0 1 13.75 18.75H6.25A3.75 3.75 0 0 1 2.5 15V4.375A3.125 3.125 0 0 1 5.625 1.25ZM13.125 1.5L17.25 5.75A.75 .75 0 0 1 16.75 6.875H14.375A1.25 1.25 0 0 1 13.125 5.625ZM6.5 11.563A.938 .938 0 0 1 6.5 9.688L10 9.688A.938 .938 0 0 1 10 11.563ZM6.5 15.688A.938 .938 0 0 1 6.5 13.813L13.5 13.813A.938 .938 0 0 1 13.5 15.688Z" fill="currentColor"/>',
   edit: '<path fill-rule="evenodd" d="M13.265 3.89A.375 .375 0 0 1 13.265 3.36L13.976 2.649A1.625 1.625 0 0 1 16.274 2.649L17.351 3.726A1.625 1.625 0 0 1 17.351 6.024L16.64 6.735A.375 .375 0 0 1 16.11 6.735ZM11.36 5.265A.375 .375 0 0 1 11.89 5.265L14.735 8.11A.375 .375 0 0 1 14.735 8.64L6.606 16.769A.625 .625 0 0 1 6.357 16.921L3.6 17.817A1.125 1.125 0 0 1 2.183 16.4L3.079 13.643A.625 .625 0 0 1 3.231 13.394ZM12 18.5A1.25 1.25 0 0 1 12 16L17.5 16A1.25 1.25 0 0 1 17.5 18.5Z" fill="currentColor"/>',
   folder: '<path fill-rule="evenodd" d="M4.375 2.5H7.75A2.5 2.5 0 0 1 9.625 3.375L11 5H15.625A3.125 3.125 0 0 1 18.75 8.125H1.25V5.625A3.125 3.125 0 0 1 4.375 2.5ZM1.25 10H18.75V14.375A3.125 3.125 0 0 1 15.625 17.5H4.375A3.125 3.125 0 0 1 1.25 14.375Z" fill="currentColor"/>',
+  search: '<path fill-rule="evenodd" d="M8.125 1.25A6.875 6.875 0 0 1 13.75 12.08L18.2 16.53A1.18 1.18 0 0 1 16.53 18.2L12.08 13.75A6.875 6.875 0 1 1 8.125 1.25ZM8.125 4.375A3.75 3.75 0 1 0 8.125 11.875A3.75 3.75 0 0 0 8.125 4.375Z" fill="currentColor"/>',
+  copy: '<path fill-rule="evenodd" d="M4.375 1.25H10.625A3.125 3.125 0 0 1 13.75 4.375V5H8.125A3.125 3.125 0 0 0 5 8.125V13.75H4.375A3.125 3.125 0 0 1 1.25 10.625V4.375A3.125 3.125 0 0 1 4.375 1.25ZM9.375 6.25H15.625A3.125 3.125 0 0 1 18.75 9.375V15.625A3.125 3.125 0 0 1 15.625 18.75H9.375A3.125 3.125 0 0 1 6.25 15.625V9.375A3.125 3.125 0 0 1 9.375 6.25Z" fill="currentColor"/>',
+  clear: '<path fill-rule="evenodd" d="M14.58 2.65A8.75 8.75 0 0 0 2.65 14.58ZM17.35 5.42A8.75 8.75 0 0 1 5.42 17.35Z" fill="currentColor"/>',
+  done: '<path d="M3.5 10.5L8 15L16.5 5.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
   remove: '<path fill-rule="evenodd" d="M6.875 3.125A1.875 1.875 0 0 1 8.75 1.25H11.25A1.875 1.875 0 0 1 13.125 3.125H17.188A1.563 1.563 0 0 1 17.188 6.25H2.813A1.563 1.563 0 0 1 2.813 3.125ZM3.5 8.125H16.5L15.625 15.875A3.25 3.25 0 0 1 12.375 18.75H7.625A3.25 3.25 0 0 1 4.375 15.875ZM7.125 11.25A.875 .875 0 0 1 8.875 11.25L8.875 15A.875 .875 0 0 1 7.125 15ZM11.125 11.25A.875 .875 0 0 1 12.875 11.25L12.875 15A.875 .875 0 0 1 11.125 15Z" fill="currentColor"/>',
 };
 
@@ -185,7 +189,9 @@ function render() {
         el(
           "div",
           { class: "info" },
-          el("div", { class: "name" }, a.name, el("span", { class: "state " + st.cls }, st.text)),
+          el("div", { class: "name" }, a.name, el("span", { class: "state " + st.cls }, st.text),
+            // The open logs already show why.
+            a.failed && selectedLogId !== a.id && el("span", { class: "failed", role: "img", "aria-label": "Stopped with an error", title: "It stopped by itself with an error. Open its logs to see why." })),
           el("div", { class: "meta" }, el("code", {}, a.command), "  ·  ", link),
           el(
             "div",
@@ -263,43 +269,355 @@ async function remove(a) {
 
 // ---------- logs ----------
 
+const logPanel = $("#log-panel"), logBody = $("#log-body"), logFollow = $("#log-follow");
+for (const [id, name] of [["#log-search-btn", "search"], ["#log-copy", "copy"], ["#log-clear", "clear"]]) $(id).append(icon(name));
+
+let logShown = null; // the app whose lines are in the panel
+let logNext = 0; // how many lines it had printed by then: only later ones are asked for
+const MAX_WHILE_READING = 6000;
+
 function showLogs(id) {
   selectedLogId = id;
   const a = apps.find((x) => x.id === id);
+  if (a) a.failed = false;
   $("#log-title").textContent = `Logs: ${a ? a.name : ""}`;
-  $("#log-panel").hidden = false;
+  logPanel.hidden = false;
+  setFollow(true);
   lastRender = "";
   render();
   refreshLogs();
 }
 
 function hideLogs() {
+  closeSearch();
   selectedLogId = null;
-  $("#log-panel").hidden = true;
+  logPanel.hidden = true;
   lastRender = "";
   render();
 }
 
-let lastLogText = null;
 async function refreshLogs() {
-  if (!selectedLogId) return;
-  let lines;
+  const id = selectedLogId;
+  if (!id) return;
+  // Nothing goes from under someone who scrolled up or is selecting. A very chatty app has to wait
+  // for them once the panel is full.
+  const reading = () => logShown === id && (!logFollow.checked || !!logSelection());
+  if (reading() && logBody.childElementCount >= MAX_WHILE_READING) return;
+  const have = () => (logShown === id ? logNext : 0);
+  const after = have();
+  let page;
   try {
-    lines = await invoke("app_logs", { id: selectedLogId });
+    page = await invoke("app_logs", { id, after });
   } catch (_) {
     return;
   }
-  const outside = apps.find((a) => a.id === selectedLogId)?.outside;
-  const none = outside?.yours
-    ? `No output here, because ${outside.by} started this app. Look for it there.`
-    : "No output yet. Press Start to run the app.";
-  const text = lines.length ? lines.join("\n") : none;
-  if (text === lastLogText) return;
-  lastLogText = text;
-  const body = $("#log-body");
-  body.textContent = text;
-  if ($("#log-follow").checked) body.scrollTop = body.scrollHeight;
+  // Another app was opened, or another answer or a clear came first.
+  if (id !== selectedLogId || after !== have()) return;
+  const a = apps.find((x) => x.id === id);
+  if (logShown !== id) logBody.replaceChildren();
+  logShown = id;
+  logNext = page.next;
+  logBody.dataset.none = a?.outside?.yours
+    ? `No output here, because ${a.outside.by} started this app. Look for it there.`
+    : a?.running
+      ? "No new output yet."
+      : "No output yet. Press Start to run the app.";
+  const pattern = linkPattern(a?.dir || "");
+  logBody.append(...page.lines.map((line) => logLine(line, pattern)));
+  const extra = reading() ? 0 : logBody.childElementCount - page.kept;
+  for (let i = 0; i < extra; i++) logBody.firstElementChild.remove();
+  if (logFollow.checked) toLogEnd();
+  if (page.lines.length || extra > 0) search();
 }
+
+function clearShownLogs(next) {
+  logBody.replaceChildren();
+  logNext = next;
+  setFollow(true);
+  search();
+}
+
+// One line of output. Everything goes in as text, never as HTML.
+function logLine(line, pattern) {
+  if (line.at) return el("div", { class: "run" }, clock(line.at));
+  const row = el("div", { class: [line.note && "note", line.level].filter(Boolean).join(" ") || null });
+  if (!line.spans.length) row.append(el("br")); // a blank line stays one when it's copied
+  const links = line.note ? [] : findLinks(line.spans.map((s) => s.t).join(""), pattern);
+  // A link can run over several colors, like Vite's bold port, so go piece by piece.
+  let pos = 0, link = links.shift(), a = null;
+  for (const { t, c, b } of line.spans) {
+    for (let i = 0; i < t.length; ) {
+      const inside = link && pos >= link.start;
+      const n = Math.min(t.length - i, link ? (inside ? link.end : link.start) - pos : Infinity);
+      const text = t.slice(i, i + n);
+      const piece = c || b ? el("span", { class: `${c ? `c${c}` : ""}${b ? " b" : ""}` }, text) : text;
+      if (inside) (a ??= linkTo(link)).append(piece);
+      else row.append(piece);
+      i += n;
+      pos += n;
+      if (inside && pos === link.end) {
+        row.append(a);
+        a = null;
+        link = links.shift();
+      }
+    }
+  }
+  return row;
+}
+
+function clock(ms) {
+  const at = new Date(ms);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString()} ${time}`;
+}
+
+// ---------- links in the logs ----------
+
+const plain = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Web links, then file paths: in quotes, starting at a drive, or with a folder and an extension
+// (src/app.js). The app's own folder is spelled out because it may have spaces in it.
+let patternFor = null, pattern = null;
+function linkPattern(dir) {
+  if (dir === patternFor) return pattern;
+  patternFor = dir;
+  const own = dir.split(/[\\/]+/).filter(Boolean).map(plain).join("[\\\\/]");
+  const part = "[^\\s:\"'`<>|?*(),;]+";
+  const name = "[\\p{L}\\p{N}_@.\\-\\[\\]]+";
+  pattern = new RegExp(
+    [
+      "https?:\\/\\/[^\\s<>\"'`]+",
+      "(?<=\")[a-z]:[\\\\/][^\"<>|?*]+(?=\")",
+      `(?:file:\\/\\/\\/|(?<![\\p{L}\\p{N}_]))(?:${own ? `${own}|` : ""}[a-z]:)[\\\\/]${part}`,
+      `(?<![\\p{L}\\p{N}_@.\\-\\[\\]\\\\/:])(?:${name}[\\\\/])+${name}\\.[a-z][a-z0-9]{0,7}(?![\\p{L}\\p{N}_\\\\/])`,
+    ].join("|"),
+    "giu"
+  );
+  return pattern;
+}
+
+function findLinks(text, pattern) {
+  if (!/[\\/]/.test(text)) return [];
+  return Array.from(text.matchAll(pattern), (m) => {
+    let found = m[0];
+    // The full stop or bracket after a link isn't part of it, unless the bracket opened inside.
+    while (/[.,;:!?)\]}]$/.test(found)) {
+      const open = { ")": "(", "]": "[", "}": "{" }[found.at(-1)];
+      if (open && found.split(open).length >= found.split(found.at(-1)).length) break;
+      found = found.slice(0, -1);
+    }
+    return { start: m.index, end: m.index + found.length, to: found, web: /^https?:/i.test(found) };
+  });
+}
+
+function linkTo({ to, web }) {
+  const a = el("a", { role: "link", tabindex: 0, title: web ? "Open in the browser" : "Show in its folder" });
+  a.follow = () => {
+    if (web) return call("open_link", { url: to });
+    let path = to;
+    if (/^file:/i.test(to)) {
+      path = to.slice(8);
+      try {
+        path = decodeURI(path);
+      } catch (_) {}
+    }
+    return call("show_file", { id: logShown, path });
+  };
+  return a;
+}
+
+logBody.addEventListener("click", (e) => {
+  if (!logSelection()) e.target.closest("a")?.follow().catch(() => {});
+});
+logBody.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") e.target.closest("a")?.follow().catch(() => {});
+});
+
+// The text selected in the logs, if any.
+function logSelection() {
+  const s = getSelection();
+  return !s.isCollapsed && logBody.contains(s.anchorNode) && logBody.contains(s.focusNode) ? s.toString() : "";
+}
+
+// ---------- following ----------
+
+// Follow is on while the end is in view: scrolling up turns it off, coming back turns it on.
+function toLogEnd() {
+  logBody.scrollTop = logBody.scrollHeight;
+}
+
+function setFollow(on) {
+  logFollow.checked = on;
+  if (on) toLogEnd();
+}
+
+logFollow.addEventListener("change", () => setFollow(logFollow.checked));
+
+// A new size moves the text too. That isn't someone scrolling.
+let logSize = "";
+const logSizeNow = () => `${logBody.clientWidth}x${logBody.clientHeight}`;
+new ResizeObserver(() => {
+  logSize = logSizeNow();
+  if (logFollow.checked) toLogEnd();
+}).observe(logBody);
+
+logBody.addEventListener("scroll", () => {
+  if (logSize !== logSizeNow()) return;
+  logFollow.checked = logBody.scrollHeight - logBody.scrollTop - logBody.clientHeight < 8;
+});
+
+// ---------- the panel's height ----------
+
+const logGrip = $("#log-grip");
+const LOG_HEIGHT = "log-height";
+
+function setLogHeight(px) {
+  if (px) logPanel.style.setProperty("--log-height", `${px}px`);
+  else logPanel.style.removeProperty("--log-height");
+}
+
+function keepLogHeight() {
+  localStorage.setItem(LOG_HEIGHT, logPanel.offsetHeight);
+}
+
+setLogHeight(Number(localStorage.getItem(LOG_HEIGHT)));
+logGrip.addEventListener("pointerdown", (e) => {
+  if (e.button) return;
+  e.preventDefault(); // no text selection
+  logGrip.setPointerCapture(e.pointerId);
+  const from = logPanel.offsetHeight + e.clientY;
+  const drag = (m) => setLogHeight(Math.max(1, from - m.clientY));
+  logGrip.addEventListener("pointermove", drag);
+  logGrip.addEventListener("lostpointercapture", () => {
+    logGrip.removeEventListener("pointermove", drag);
+    keepLogHeight();
+  }, { once: true });
+});
+logGrip.addEventListener("dblclick", () => {
+  localStorage.removeItem(LOG_HEIGHT);
+  setLogHeight(0);
+});
+logGrip.addEventListener("keydown", (e) => {
+  const step = { ArrowUp: 24, ArrowDown: -24 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  setLogHeight(logPanel.offsetHeight + step);
+  keepLogHeight();
+});
+
+// ---------- find, copy, clear ----------
+
+const MAX_FOUND = 5000;
+const logFind = $("#log-find"), logSearch = $("#log-search");
+let found = []; // a Range for each match, top to bottom
+let foundAt = -1;
+
+// A piece of a line's text as a Range, whatever spans it's split over.
+function rangeIn(row, start, end) {
+  const range = document.createRange();
+  const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  let pos = 0, started = false;
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    const next = pos + node.length;
+    if (!started && start < next) {
+      range.setStart(node, start - pos);
+      started = true;
+    }
+    if (end <= next) {
+      range.setEnd(node, end - pos);
+      break;
+    }
+    pos = next;
+  }
+  return range;
+}
+
+// Mark every match. Painted over the text, so the lines and the selection are left alone.
+function search(typed) {
+  if (logSearch.hidden) return;
+  const was = found[foundAt];
+  found = [];
+  if (logFind.value) {
+    const wanted = new RegExp(plain(logFind.value), "giu");
+    // The newest lines count most, so start there in case there are too many.
+    for (let row = logBody.lastElementChild; row && found.length < MAX_FOUND; row = row.previousElementSibling) {
+      const inRow = Array.from(row.textContent.matchAll(wanted), (m) => rangeIn(row, m.index, m.index + m[0].length));
+      found.push(...inRow.reverse());
+    }
+    found.reverse();
+  }
+  if (typed || !was) {
+    // The first one in view, or the last one there is.
+    const top = logBody.getBoundingClientRect().top;
+    const first = found.findIndex((r) => r.getBoundingClientRect().top >= top);
+    foundAt = first < 0 ? found.length - 1 : first;
+  } else {
+    const same = found.findIndex((r) => r.startContainer === was.startContainer && r.startOffset === was.startOffset);
+    foundAt = same < 0 ? Math.min(foundAt, found.length - 1) : same;
+  }
+  showFound(typed);
+}
+
+function showFound(scroll) {
+  const now = found[foundAt];
+  CSS.highlights.set("log-find", new Highlight(...found));
+  CSS.highlights.set("log-find-now", now ? new Highlight(now) : new Highlight());
+  CSS.highlights.get("log-find-now").priority = 1;
+  const many = found.length >= MAX_FOUND ? "+" : "";
+  $("#log-found").textContent = !logFind.value ? "" : now ? `${foundAt + 1} of ${found.length}${many}` : "None";
+  if (!now || !scroll) return;
+  const at = now.getBoundingClientRect(), box = logBody.getBoundingClientRect();
+  if (at.top < box.top + 8 || at.bottom > box.bottom - 8) logBody.scrollTop += at.top - box.top - box.height / 2;
+}
+
+function openSearch() {
+  logSearch.hidden = false;
+  logFind.focus();
+  logFind.select();
+  search(true);
+}
+
+function closeSearch() {
+  if (logSearch.hidden) return;
+  if (logSearch.contains(document.activeElement)) logBody.focus({ preventScroll: true });
+  logSearch.hidden = true;
+  found = [];
+  foundAt = -1;
+  CSS.highlights.clear();
+}
+
+$("#log-search-btn").addEventListener("click", () => (logSearch.hidden ? openSearch() : closeSearch()));
+logFind.addEventListener("input", () => search(true));
+logFind.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeSearch();
+  if (e.key !== "Enter" || !found.length) return;
+  foundAt = (foundAt + (e.shiftKey ? -1 : 1) + found.length) % found.length;
+  showFound(true);
+});
+addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f" || logPanel.hidden || dialog.open) return;
+  e.preventDefault();
+  openSearch();
+});
+
+let copiedTimer;
+$("#log-copy").addEventListener("click", async () => {
+  const text = logSelection() || Array.from(logBody.children, (row) => row.textContent).join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    return toast(`Couldn't copy: ${e.message}`);
+  }
+  $("#log-copy").replaceChildren(icon("done"));
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => $("#log-copy").replaceChildren(icon("copy")), 1200);
+});
+
+$("#log-clear").addEventListener("click", async () => {
+  const id = logShown;
+  const next = await call("clear_logs", { id }).catch(() => null);
+  if (next !== null && id === logShown) clearShownLogs(next);
+});
 
 $("#log-close").addEventListener("click", hideLogs);
 

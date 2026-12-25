@@ -6,6 +6,7 @@ mod discover;
 mod git;
 mod handoff;
 mod icons;
+mod output;
 mod outside;
 mod runner;
 mod store;
@@ -133,6 +134,8 @@ struct AppStatus {
     branch: Option<String>,
     /// Who runs it, when its port answers and localhostel didn't start it.
     outside: Option<outside::Owner>,
+    /// It stopped by itself with an error, and its logs haven't been opened since.
+    failed: bool,
 }
 
 type Res<T> = Result<T, String>;
@@ -183,6 +186,7 @@ async fn list_apps(state: State<'_, AppState>) -> Res<Vec<AppStatus>> {
                 listening: listening.get(&app.url).copied().unwrap_or(false),
                 branch: branches.get(&app.dir).cloned(),
                 outside: outside.get(&app.id).filter(|_| !running).cloned(),
+                failed: state.runner.failed(&app.id),
                 running,
                 app,
             }
@@ -206,7 +210,7 @@ async fn save_app(state: State<'_, AppState>, app: AppEntry) -> Res<AppEntry> {
 #[tauri::command]
 async fn remove_app(state: State<'_, AppState>, id: String) -> Res<()> {
     state.runner.stop(&id)?;
-    state.runner.clear_logs(&id);
+    state.runner.forget_logs(&id);
     state.change(|apps| {
         apps.retain(|a| a.id != id);
         Ok(())
@@ -331,8 +335,60 @@ async fn stop_outside(state: State<'_, AppState>, id: String, token: String) -> 
 }
 
 #[tauri::command]
-async fn app_logs(state: State<'_, AppState>, id: String) -> Res<Vec<String>> {
-    Ok(state.runner.logs_for(&id))
+async fn app_logs(state: State<'_, AppState>, id: String, after: u64) -> Res<runner::Page> {
+    Ok(state.runner.logs_after(&id, after))
+}
+
+#[tauri::command]
+async fn clear_logs(state: State<'_, AppState>, id: String) -> Res<u64> {
+    Ok(state.runner.clear_logs(&id))
+}
+
+/// Open a link from an app's output. The output can say anything, so only web pages.
+#[tauri::command]
+async fn open_link(app: tauri::AppHandle, url: String) -> Res<()> {
+    if !is_web_link(&url) {
+        return Err("Only http and https links can be opened from here".into());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+fn is_web_link(url: &str) -> bool {
+    let rest = url.split_once("://").filter(|(scheme, _)| {
+        ["http", "https"]
+            .iter()
+            .any(|s| scheme.eq_ignore_ascii_case(s))
+    });
+    rest.is_some_and(|(_, rest)| !rest.is_empty())
+        && !url.contains(|c: char| c.is_control() || c.is_whitespace() || c == '"')
+}
+
+/// Show a file from an app's output in its folder. Never opens the file itself.
+#[tauri::command]
+async fn show_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> Res<()> {
+    let file = local_file(&find(&state, &id)?.dir, &path)
+        .ok_or_else(|| format!("Couldn't find {path}"))?;
+    app.opener()
+        .reveal_item_in_dir(file)
+        .map_err(|e| e.to_string())
+}
+
+/// The file a path in the output means, seen from the app's folder, if it's there. Not one on
+/// another computer (\\server\share): only looking for it would sign in to that server.
+fn local_file(dir: &str, path: &str) -> Option<PathBuf> {
+    let remote = |p: &str| p.starts_with(['/', '\\']) && p[1..].starts_with(['/', '\\']);
+    if remote(path) {
+        return None;
+    }
+    let file = std::path::absolute(Path::new(dir).join(path)).ok()?;
+    file.exists().then_some(file)
 }
 
 #[tauri::command]
@@ -449,6 +505,9 @@ fn main() {
             stop_app,
             stop_outside,
             app_logs,
+            clear_logs,
+            open_link,
+            show_file,
             open_in_browser,
             open_folder,
             pick_folder,
@@ -469,4 +528,42 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_web_links_open() {
+        for ok in ["http://localhost:5173/", "HTTPS://example.com/a?b=c#d"] {
+            assert!(is_web_link(ok), "{ok}");
+        }
+        for bad in [
+            "file:///C:/Windows/notepad.exe",
+            "ms-settings:",
+            "http://",
+            "C:\\a.exe",
+            "http://a b",
+            "http://a\"b",
+        ] {
+            assert!(!is_web_link(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn finds_files_from_the_apps_folder() {
+        let dir = env!("CARGO_MANIFEST_DIR");
+        let main = Path::new(dir).join("src").join("main.rs");
+        assert_eq!(local_file(dir, "src/main.rs"), Some(main.clone()));
+        assert_eq!(
+            local_file(dir, "./icons/../src/main.rs"),
+            Some(main.clone())
+        );
+        assert_eq!(local_file("elsewhere", &main.to_string_lossy()), Some(main));
+        assert_eq!(local_file(dir, "src/gone.rs"), None);
+        for remote in ["\\\\server\\share\\a", "//server/share/a", "\\/server/a"] {
+            assert_eq!(local_file(dir, remote), None);
+        }
+    }
 }
