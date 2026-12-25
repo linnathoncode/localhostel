@@ -1,7 +1,8 @@
 /*
  * localhostel. The portfolio design system (porcelain, paper grain, flat rows) in monochrome, with
  * pixel chrome from the undone brand for the name, the main buttons and the windows of running apps.
- * wordmark.png and key.png were drawn with undone/gradient/brand.js; chrome.js draws the rest live.
+ * wordmark.png and key.png were drawn with undone/gradient/brand.js (wordmark-dark.png is the same in greys, with
+ * a glow that ends close to the letters, since black shows where the picture stops); chrome.js draws the rest live.
  */
 
 /* ---------- Fonts (bundled; latin-ext covers Turkish names and paths) ---------- */
@@ -488,13 +489,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
 
 /* The chrome has a trace of blue, which only shows on black. */
 @media (prefers-color-scheme: dark) {
-  .wordmark, canvas.room, button.primary { filter: grayscale(1); }
-  /* The shimmer around the letters ends at the picture's edge, which shows here too: fade it out. */
-  .wordmark {
-    --fade: transparent, #000 calc(var(--mark) * 0.14), #000 calc(100% - var(--mark) * 0.14), transparent;
-    mask: linear-gradient(var(--fade)), linear-gradient(90deg, var(--fade));
-    mask-composite: intersect;
-  }
+  canvas.room, button.primary { filter: grayscale(1); }
   button.primary:hover:not(:disabled) { filter: grayscale(1) brightness(1.2); }
   button.primary:active:not(:disabled) { filter: grayscale(1) brightness(0.8); }
 }
