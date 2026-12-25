@@ -1036,6 +1036,15 @@ form.addEventListener("submit", async (ev) => {
 $("#add-btn").addEventListener("click", () => openEditor(null));
 $("#empty-add").addEventListener("click", () => openEditor(null));
 
+// ---------- right click ----------
+
+// The web view's own menu (Back, Refresh, Print) has no place here. It stays where it's for text:
+// in the fields, and on a selection in the logs.
+addEventListener("contextmenu", (e) => {
+  const field = e.target.closest('textarea, input:not([type="checkbox"], [type="radio"])');
+  if (!field && !(logBody.contains(e.target) && logSelection())) e.preventDefault();
+});
+
 // ---------- go ----------
 
 Chrome.onLettersReady = () => {
