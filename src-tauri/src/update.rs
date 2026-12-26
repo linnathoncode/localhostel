@@ -3,7 +3,7 @@
 //!
 //! Installing needs the release to be signed: `plugins.updater.pubkey` in tauri.conf.json, and its
 //! private half in the repo's secrets. Without them, and for a copy the installer didn't put there,
-//! the button opens the release page.
+//! it opens the release page.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -27,7 +27,7 @@ const AFTER_FAILURE: Duration = Duration::from_secs(30 * 60);
 #[derive(Clone, Serialize)]
 pub struct Newer {
     version: String,
-    /// It can be installed from here. Otherwise the button opens the release page.
+    /// It can be installed from here. Otherwise the release page opens.
     installs: bool,
 }
 
@@ -46,7 +46,8 @@ pub fn watch(app: AppHandle) {
                         installs: installs(&app),
                     };
                     *app.state::<Found>().0.lock().unwrap() = Some(newer);
-                    let _ = app.emit("update-found", ());
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || add_to_menu(&handle));
                     return;
                 }
                 AGAIN
@@ -55,6 +56,53 @@ pub fn watch(app: AppHandle) {
         };
         std::thread::sleep(pause);
     }
+}
+
+/// Its number in the window's menu, next to the ones in theme.rs.
+#[cfg(windows)]
+const IN_MENU: usize = 0x1040;
+
+/// Add it to the window's menu, below Theme. Call it on the thread the window lives on.
+#[cfg(windows)]
+fn add_to_menu(app: &AppHandle) {
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, GetSystemMenu, MF_STRING};
+
+    let Some(Ok(hwnd)) = app.get_webview_window("main").map(|window| window.hwnd()) else {
+        return;
+    };
+    let Some(newer) = app.state::<Found>().0.lock().unwrap().clone() else {
+        return;
+    };
+    let label = crate::win::wide(&format!("Update to {}", newer.version));
+    unsafe {
+        AppendMenuW(GetSystemMenu(hwnd.0, 0), MF_STRING, IN_MENU, label.as_ptr());
+        // Lives as long as the window, which is as long as localhostel runs.
+        let app = Box::into_raw(Box::new(app.clone()));
+        SetWindowSubclass(hwnd.0, Some(on_message), 2, app as usize);
+    }
+}
+
+#[cfg(not(windows))]
+fn add_to_menu(_app: &AppHandle) {}
+
+#[cfg(windows)]
+unsafe extern "system" fn on_message(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    _id: usize,
+    app: usize,
+) -> isize {
+    use windows_sys::Win32::UI::Shell::DefSubclassProc;
+    use windows_sys::Win32::UI::WindowsAndMessaging::WM_SYSCOMMAND;
+
+    if message == WM_SYSCOMMAND && wparam & 0xfff0 == IN_MENU {
+        let _ = (*(app as *const AppHandle)).emit("update-picked", ());
+        return 0;
+    }
+    DefSubclassProc(hwnd, message, wparam, lparam)
 }
 
 #[tauri::command]

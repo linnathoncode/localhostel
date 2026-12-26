@@ -22,9 +22,9 @@ start it, stop it, open it and read its output from one window.
   An icon on its tile shows the kind of branch, like feat, fix or test. On main there is none.
 - **Shows each project's icon.** It uses the favicon or logo it finds in the project, or a picture
   you choose. Without one, you see its first letter.
-- **Notices new versions.** Once a day it asks GitHub whether a newer release is out. If so, an
-  **Update** button shows next to **Register app**. It opens the release page, or installs the update
-  if the release is signed.
+- **Notices new versions.** Once a day it asks GitHub whether a newer release is out. If so,
+  **Update** shows in the menu under the app icon, below **Theme**. It opens the release page, or
+  installs the update if the release is signed.
 
 ![Adding a project whose usual port is taken](docs/register.png)
 
