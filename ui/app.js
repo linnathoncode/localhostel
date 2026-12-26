@@ -1045,6 +1045,35 @@ addEventListener("contextmenu", (e) => {
   if (!field && !(logBody.contains(e.target) && logSelection())) e.preventDefault();
 });
 
+// ---------- updates ----------
+
+const updateBtn = $("#update-btn");
+let newer = null;
+
+async function showUpdate() {
+  newer = await invoke("newer_version").catch(() => null);
+  updateBtn.hidden = !newer;
+  if (newer) updateBtn.title = `localhostel ${newer.version} is out`;
+}
+
+updateBtn.addEventListener("click", async () => {
+  if (newer.installs) {
+    // Not the ones started elsewhere: those keep running.
+    const running = apps.filter((a) => a.running).length;
+    const stops = running ? ` and stops the ${running === 1 ? "project" : `${running} projects`} it runs` : "";
+    if (!confirm(`Install localhostel ${newer.version}? localhostel closes for it${stops}, then opens again.`)) return;
+    updateBtn.textContent = "Updating…";
+  }
+  updateBtn.disabled = true;
+  try {
+    await call("update");
+  } catch (_) {
+  } finally {
+    updateBtn.disabled = false;
+    updateBtn.textContent = "Update";
+  }
+});
+
 // ---------- go ----------
 
 Chrome.onLettersReady = () => {
@@ -1071,5 +1100,6 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
 
 // Port checks happen in the background; this arrives as soon as one changes.
 window.__TAURI__.event.listen("apps-changed", refresh);
+window.__TAURI__.event.listen("update-found", showUpdate).then(showUpdate);
 setInterval(refresh, 1500);
 setInterval(refreshLogs, 1000);

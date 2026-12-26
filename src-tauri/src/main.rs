@@ -11,6 +11,7 @@ mod outside;
 mod runner;
 mod store;
 mod theme;
+mod update;
 mod win;
 
 use std::collections::HashMap;
@@ -478,6 +479,8 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Found::default())
         .setup(move |app| {
             let registry_path = store::registry_path()?;
             // Listen for the command line before reading the list, both under the lock, so an
@@ -504,6 +507,8 @@ fn main() {
             std::thread::spawn(move || watch_ports(handle, wake));
             let handle = app.handle().clone();
             std::thread::spawn(move || handoff::serve(handle, pipe));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || update::watch(handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -525,6 +530,8 @@ fn main() {
             set_found_icon,
             check_port,
             registry_location,
+            update::newer_version,
+            update::update,
         ])
         .build(context)
         .expect("error while building localhostel");
