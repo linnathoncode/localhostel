@@ -25,7 +25,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU0NDlDOTY2NzA5OEUwMDYKUldRRzRKaHdac2xKVkpNVnI3ZDhnZjN5TkRLam4wWS8rM1NVdjZCS2dYaEdLblBQQVo5b2wvL08K",
       "endpoints": ["https://github.com/linnathoncode/localhostel/releases/latest/download/latest.json"]
     }
   },
